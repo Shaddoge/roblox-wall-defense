@@ -1,0 +1,4 @@
+{
+    "stylua.targetReleaseVersion": "latest",
+    "luau-lsp.fflags.enableNewSolver": true
+}

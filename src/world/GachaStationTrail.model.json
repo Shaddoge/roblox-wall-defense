@@ -1,0 +1,23 @@
+{
+  "className": "Model",
+  "properties": {
+    "Tags": ["GachaStation"],
+    "ModelStreamingMode": "Atomic"
+  },
+  "attributes": {
+    "GachaId": "Trail"
+  },
+  "children": [
+    {
+      "name": "Base",
+      "className": "Part",
+      "properties": {
+        "Anchored": true,
+        "Size": [4, 3, 4],
+        "Position": [-28, 101.5, 5],
+        "Color": [0.9, 0.9, 0.9],
+        "Material": "SmoothPlastic"
+      }
+    }
+  ]
+}

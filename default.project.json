@@ -1,0 +1,77 @@
+{
+  "name": "roblox-arena-template",
+  "tree": {
+    "$className": "DataModel",
+
+    "ReplicatedStorage": {
+      "Shared": {
+        "$path": "src/shared"
+      },
+      "Packages" : {
+        "$path": "roblox_packages"
+      },
+      "ReplicaShared": {
+        "$path": "vendor/Replica/src/ReplicatedStorage/ReplicaShared"
+      },
+      "ReplicaClient": {
+        "$path": "vendor/Replica/src/ReplicatedStorage/ReplicaClient.luau"
+      }
+    },
+
+    "ReplicatedFirst": {
+      "$path": "src/first"
+    },
+
+    "ServerScriptService": {
+      "Server": {
+        "$path": "src/server"
+      },
+      "ServerPackages": {
+        "$path": "roblox_server_packages"
+      },
+      "ReplicaServer": {
+        "$path": "vendor/Replica/src/ServerScriptService/ReplicaServer.luau"
+      }
+    },
+
+    "StarterPlayer": {
+      "StarterPlayerScripts": {
+        "Client": {
+          "$path": "src/client"
+        }
+      }
+    },
+
+    "Workspace": {
+      "$properties": {
+        "FilteringEnabled": true
+      },
+      "World": {
+        "$path": "src/world"
+      }
+    },
+    "Players": {
+      "$properties": {
+        "RespawnTime": 1
+      }
+    },
+    "Lighting": {
+      "$properties": {
+        "Ambient": [
+          0,
+          0,
+          0
+        ],
+        "Brightness": 2,
+        "GlobalShadows": true,
+        "Outlines": false,
+        "Technology": "Voxel"
+      }
+    },
+    "SoundService": {
+      "$properties": {
+        "RespectFilteringEnabled": true
+      }
+    }
+  }
+}

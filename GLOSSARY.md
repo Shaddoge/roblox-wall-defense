@@ -1,0 +1,191 @@
+# Arena Template
+
+A reusable foundation for arena and competitive arcade games: players gather in a shared Lobby, drop into continuous Free Battle, and queue for competitive Arena Matches, moving between them without losing their place in the Queue.
+
+## Language
+
+### Formats
+
+**Free Battle**:
+A continuous Session with immediate admission, where Players drop in and out and Map Cycles repeat. It has no Matches, and its points are never saved.
+_Avoid_: Practice, Free For All, public server
+
+**Arena**:
+The queued competitive format: Players enter through a Queue and Reservation, and play a Match.
+_Avoid_: Ranked, competitive mode
+
+**Arena Mode**:
+One configured way to play Arena, such as Solo, Duos or Trios, with its own Team layout and fewest Players needed.
+_Avoid_: Gamemode, playlist
+
+**Mode Vote**:
+The short vote among queued Players that picks the Arena Mode for the next Match.
+_Avoid_: Poll, map vote
+
+### Structure
+
+**Session**:
+An isolated gameplay instance with its own Participants, Venue, rules and lifetime. It may run continuously or for a finite time.
+_Avoid_: Game, room, server
+
+**Match**:
+A finite competitive contest inside a Session, with an Outcome. It is either one timed contest or a series of Rounds.
+_Avoid_: Game, fight
+
+**Round**:
+An optional subdivision of a Match with its own start, end and reset rules.
+_Avoid_: Stage, wave
+
+**Map Cycle**:
+One bounded run of a map inside a continuous Session, ended by a reset or rotation. It has no Outcome.
+_Avoid_: Round
+
+**Venue**:
+The reservable physical space, with its map, in which a Session plays.
+_Avoid_: Arena (for the space), stage, field
+
+### People
+
+**Player**:
+A person connected to the server.
+
+**Participant**:
+A Player admitted to a Session, whether still playing or eliminated.
+_Avoid_: Member, competitor
+
+**Spectator**:
+A Player watching a Session without taking part, such as after elimination.
+
+**Team**:
+A group of Participants within one Session who compete together. Independent of how they entered the Queue.
+_Avoid_: Side, squad
+
+**Party**:
+A group of Players who enter a Queue together. Deferred until individual queueing works.
+_Avoid_: Group, squad
+
+### Admission
+
+**Admission**:
+The server's decision to let a Player join a Session, either immediately or through a Queue.
+_Avoid_: Matchmaking
+
+**Eligibility**:
+Whether a Player may be admitted right now, for example not already in a Match.
+
+**Capacity**:
+The most Participants a Session or Venue accepts.
+
+**Late Join**:
+Admission after a Session or Match has already started.
+
+**Queue**:
+The waiting list of Players for Arena Admission. Players join it automatically on entering the server and after every Match, and can opt out. Membership is independent of what the Player is currently doing.
+_Avoid_: Lobby queue, waiting room
+
+**Queue State**:
+Where a Player stands in the Queue: not queued, queued or reserved.
+
+**Reservation**:
+A hold on the Players and the Venue for a ready Match. It is released if the Match fails to start.
+_Avoid_: Lock, booking
+
+**Activity**:
+What a Player is currently doing: in the Lobby, in Free Battle, transitioning, in a Match, or on the results screen.
+_Avoid_: Status, mode
+
+**Lobby**:
+The shared rest area outside any Session, where Players wait for Arena, reach Free Battle, equip Cosmetics and see Leaderboards.
+_Avoid_: Hub, spawn
+
+**Entry Platform**:
+A spot in the Lobby that admits a Player to Free Battle when they step on it.
+_Avoid_: Pad, portal
+
+### Results
+
+**Outcome**:
+How a Match or Round ended: a winner, a tie, or a timeout.
+_Avoid_: Result (reserve for the screen that shows it)
+
+**Reward**:
+Anything saved to a Player for Arena play, such as Wins and Stats. Free Battle grants none.
+_Avoid_: Payout, prize
+
+**Coins**:
+The saved currency, earned in Arena from Wins, KOs and game-defined Bounties and from the Free Spin, and spent in the Lobby on Gacha.
+_Avoid_: Points, gems, cash
+
+**Bounty**:
+A game-defined bonus source of Coins in Arena.
+_Avoid_: Quest, mission
+
+**Win**:
+The Reward for winning an Arena Match. Counted separately as Solo Wins, for individuals in a free-for-all, and Team Wins, for members of the winning Team.
+_Avoid_: Trophy, victory
+
+**Points**:
+A Participant's score within one Session, discarded when they leave or the Map Cycle or Match ends.
+_Avoid_: Currency, coins
+
+### Lobby and progression
+
+**Cosmetic**:
+A visual item a Player can equip into a Cosmetic Slot. Where Cosmetics come from and what they look like is up to each game.
+_Avoid_: Skin (alone), item
+
+**Cosmetic Slot**:
+One place a Player can equip a Cosmetic: Equipment Skin, Projectile Skin, Trail, KO Effect or Win Effect.
+_Avoid_: Loadout slot
+
+**KO**:
+A Participant eliminating another, as defined by the mode. Not every mode has KOs.
+_Avoid_: Kill, frag
+
+**Stat**:
+A saved per-Player number, such as Wins, Win Streak or KOs, earned only in Arena. Each Stat keeps an all-time value and a weekly value, and has a display name each game can set.
+_Avoid_: Score, metric
+
+**Win Streak**:
+The number of Arena Matches a Player has won in a row, reset by a loss. The weekly Win Streak is a separate tracker that starts at zero each week.
+_Avoid_: Streak (alone)
+
+**Leaderboard**:
+A board in the Lobby ranking Players by one Stat, either all-time or for the current week. Across all servers once cross-server ranking exists; until then, only the Players in this server.
+_Avoid_: Scoreboard
+
+**Gacha**:
+A Lobby draw that spends Coins to grant a random Cosmetic from a pool, sold at a station in the Lobby. A game can have several, each also called a Pack, with its own price, items and odds: a chance per Rarity, then a weight per item within its Rarity. A duplicate refunds some Coins based on its Rarity.
+_Avoid_: Crate, loot box, spin
+
+**Scoreboard**:
+A display of Participants' Points inside a Session.
+_Avoid_: Leaderboard
+
+**Rarity**:
+A Cosmetic's tier, which sets its Gacha odds and the Coins refunded when a Player draws it again.
+_Avoid_: Grade, quality
+
+**Free Spin**:
+A Lobby spin that grants a Prize. Players earn one for every 15 minutes spent in the server, and unused spins are kept up to a limit.
+_Avoid_: Daily spin, wheel
+
+**Title**:
+A text label a Player can equip and display with their name. It is granted as a weekly Leaderboard reward, named for its Season, Stat and rank (such as S1 Champion #1, where each game names the Stat), or as a Login Days milestone. A Player holds each Title at most once.
+_Avoid_: Badge, rank
+
+**Season**:
+A numbered period of whole weeks, 4 by default. Titles are named for the Season they were earned in, and nothing else changes between Seasons.
+_Avoid_: Era, cycle
+
+**Prize**:
+An item the server grants from a reward source such as the Free Spin or a weekly reward: Coins, a Cosmetic or a Title.
+_Avoid_: Drop, loot
+
+**Login Days**:
+The number of different days a Player has joined, counted at 4:00 AM Philippine Time. Milestones grant Titles. It is not ranked.
+_Avoid_: Login streak, attendance
+
+**Auto Rejoin**:
+A Player's toggle that admits them back into Free Battle each time they respawn after dying there.
+_Avoid_: Auto respawn, requeue

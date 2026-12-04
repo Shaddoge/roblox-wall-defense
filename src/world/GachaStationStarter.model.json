@@ -1,0 +1,23 @@
+{
+  "className": "Model",
+  "properties": {
+    "Tags": ["GachaStation"],
+    "ModelStreamingMode": "Atomic"
+  },
+  "attributes": {
+    "GachaId": "Starter"
+  },
+  "children": [
+    {
+      "name": "Base",
+      "className": "Part",
+      "properties": {
+        "Anchored": true,
+        "Size": [4, 3, 4],
+        "Position": [-28, 101.5, -25],
+        "Color": [0.95, 0.65, 0.2],
+        "Material": "SmoothPlastic"
+      }
+    }
+  ]
+}

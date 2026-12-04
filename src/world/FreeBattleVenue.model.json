@@ -1,0 +1,122 @@
+{
+  "className": "Model",
+  "properties": {
+    "Tags": ["Venue"]
+  },
+  "attributes": {
+    "VenueId": "FreeBattle"
+  },
+  "children": [
+    {
+      "name": "Grass",
+      "className": "Part",
+      "properties": {
+        "Anchored": true,
+        "Size": [100, 4, 100],
+        "Position": [300, 98, 0],
+        "Color": [0.345, 0.6, 0.247],
+        "Material": "Plastic"
+      }
+    },
+    {
+      "name": "DirtTop",
+      "className": "Part",
+      "properties": {
+        "Anchored": true,
+        "Size": [96, 10, 96],
+        "Position": [300, 91, 0],
+        "Color": [0.486, 0.337, 0.212],
+        "Material": "Plastic"
+      }
+    },
+    {
+      "name": "DirtMiddle",
+      "className": "Part",
+      "properties": {
+        "Anchored": true,
+        "Size": [76, 10, 76],
+        "Position": [300, 81, 0],
+        "Color": [0.42, 0.29, 0.18],
+        "Material": "Plastic"
+      }
+    },
+    {
+      "name": "DirtLow",
+      "className": "Part",
+      "properties": {
+        "Anchored": true,
+        "Size": [50, 10, 50],
+        "Position": [300, 71, 0],
+        "Color": [0.361, 0.247, 0.153],
+        "Material": "Plastic"
+      }
+    },
+    {
+      "name": "DirtTip",
+      "className": "Part",
+      "properties": {
+        "Anchored": true,
+        "Size": [24, 8, 24],
+        "Position": [300, 62, 0],
+        "Color": [0.31, 0.212, 0.133],
+        "Material": "Plastic"
+      }
+    },
+    {
+      "name": "Spawn1",
+      "className": "Part",
+      "properties": {
+        "Anchored": true,
+        "CanCollide": false,
+        "CanQuery": false,
+        "CanTouch": false,
+        "Transparency": 1,
+        "Size": [4, 1, 4],
+        "Position": [270, 100.5, -30],
+        "Tags": ["VenueSpawn"]
+      }
+    },
+    {
+      "name": "Spawn2",
+      "className": "Part",
+      "properties": {
+        "Anchored": true,
+        "CanCollide": false,
+        "CanQuery": false,
+        "CanTouch": false,
+        "Transparency": 1,
+        "Size": [4, 1, 4],
+        "Position": [330, 100.5, -30],
+        "Tags": ["VenueSpawn"]
+      }
+    },
+    {
+      "name": "Spawn3",
+      "className": "Part",
+      "properties": {
+        "Anchored": true,
+        "CanCollide": false,
+        "CanQuery": false,
+        "CanTouch": false,
+        "Transparency": 1,
+        "Size": [4, 1, 4],
+        "Position": [270, 100.5, 30],
+        "Tags": ["VenueSpawn"]
+      }
+    },
+    {
+      "name": "Spawn4",
+      "className": "Part",
+      "properties": {
+        "Anchored": true,
+        "CanCollide": false,
+        "CanQuery": false,
+        "CanTouch": false,
+        "Transparency": 1,
+        "Size": [4, 1, 4],
+        "Position": [330, 100.5, 30],
+        "Tags": ["VenueSpawn"]
+      }
+    }
+  ]
+}

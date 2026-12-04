@@ -1,0 +1,23 @@
+{
+  "className": "Model",
+  "properties": {
+    "Tags": ["GachaStation"],
+    "ModelStreamingMode": "Atomic"
+  },
+  "attributes": {
+    "GachaId": "ProjectileSkin"
+  },
+  "children": [
+    {
+      "name": "Base",
+      "className": "Part",
+      "properties": {
+        "Anchored": true,
+        "Size": [4, 3, 4],
+        "Position": [-28, 101.5, -5],
+        "Color": [0.3, 0.75, 0.45],
+        "Material": "SmoothPlastic"
+      }
+    }
+  ]
+}

@@ -1,0 +1,33 @@
+--!strict
+
+-- Player attributes the server sets and clients only read.
+local Module = {
+	InFreeBattle = "InFreeBattle",
+	AutoRejoin = "AutoRejoin",
+	Queued = "Queued",
+	LeaveQueue = "LeaveQueue",
+	-- Out of the Queue for being idle; shown above the head
+	Afk = "Afk",
+	-- Team number within the current Arena Match
+	Team = "Team",
+	-- Saved Stats for the player list and profile window; Wins is Solo and
+	-- Team Wins combined
+	Wins = "Wins",
+	SoloWins = "SoloWins",
+	TeamWins = "TeamWins",
+	WinStreak = "WinStreak",
+	Kos = "Kos",
+	-- True once the Player's saved data has loaded; until then they can be
+	-- queued but not vote or play a Match
+	DataLoaded = "DataLoaded",
+	-- The equipped Title's id, or nil, for the player list name area
+	EquippedTitle = "EquippedTitle",
+}
+
+-- Each Cosmetic Slot has its own attribute holding the equipped Cosmetic's
+-- id, or nil, so modes can show other Players' Cosmetics
+function Module.getEquippedCosmetic(slot: string): string
+	return `Equipped{slot}`
+end
+
+return Module
