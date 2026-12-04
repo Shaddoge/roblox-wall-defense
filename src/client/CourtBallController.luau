@@ -1,0 +1,487 @@
+--!strict
+
+--[[
+	Draws the Player's Court ball. The server owns the ball (see Court) and
+	sends only changes of its course (see CourtBallService). Between those
+	messages this moves a local, non-colliding ball by the same BallSimulation
+	rule, and each message resets its course, so it can drift only by the
+	messages' travel time. The ball here is for the eyes: it decides nothing.
+
+	A strike is predicted: when the Player swings with the ball in range, the
+	local ball is redirected at once, by the rule the server will apply, so the
+	hit does not wait a round trip. The server judges the strike as of the
+	click (see Court:TryStrike), so its answer matches the prediction closely,
+	and what differs is blended in over a moment instead of jumping. When the
+	server refuses a strike it sends the ball's real state and the ball goes back.
+
+	While the Player is in a Court it also shows the strike range and an arrow
+	to the ball (see StrikeRangeIndicator).
+]]
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Trove = require(ReplicatedStorage.Packages.trove)
+
+local BallSimulation = require(ReplicatedStorage.Shared.BallSimulation)
+local CourtBallMessage = require(ReplicatedStorage.Shared.CourtBallMessage)
+local PlayerAttributes = require(ReplicatedStorage.Shared.PlayerAttributes)
+local StrikeTrace = require(ReplicatedStorage.Shared.StrikeTrace)
+local WallDefenseConfig = require(ReplicatedStorage.Shared.WallDefenseConfig)
+local CourtInputController = require(script.Parent.CourtInputController)
+local StrikeRangeIndicator = require(script.Parent.StrikeRangeIndicator)
+
+type View = {
+	Trove: Trove.Trove,
+	Frame: CFrame,
+	FloorTop: number,
+	Bounds: BallSimulation.Bounds,
+	-- The course the ball is on; what is drawn is this plus Offset
+	State: BallSimulation.State,
+	-- A correction being blended in: where the ball was drawn minus where the
+	-- new course puts it, shrinking to zero
+	Offset: Vector2,
+	-- Strikes this client moved its ball for that the server has not answered
+	PendingPredictions: number,
+	-- os.clock time of the latest predicted strike
+	LastPredictedAt: number,
+	Ball: Part,
+	Range: StrikeRangeIndicator.StrikeRangeIndicator,
+	-- os.clock time until which the strike pulse lasts
+	PulseUntil: number,
+	-- Kept for StrikeTrace only
+	Trace: {
+		LastKind: string?,
+		LastSentAt: number?,
+		LastAge: number?,
+		LastRenderDelta: number,
+		LastDrawn: Vector2,
+		-- After a Strike or Correct: the largest one-frame move of the drawn
+		-- ball until SettleUntil (os.clock)
+		SettleKind: string?,
+		SettleUntil: number,
+		SettlePeak: number,
+	},
+}
+
+local BALL_COLOR = Color3.fromRGB(255, 240, 160)
+local MISSED_COLOR = Color3.fromRGB(255, 90, 90)
+local MISSED_TRANSPARENCY = 0.5
+local PULSE_SECONDS = 0.2
+-- Extra size at the start of the pulse, as a share of the ball's size
+local PULSE_GROWTH = 0.4
+-- Longest a message's travel time is made up for, so a bad clock cannot send
+-- the ball far
+local MAX_CATCH_UP_SECONDS = 0.5
+-- A correction decays by a factor of e every this many seconds
+local OFFSET_TIME_CONSTANT_SECONDS = 0.07
+-- A correction this large is a real disagreement, shown as it is instead of slid
+local MAX_BLENDED_OFFSET_STUDS = 8
+-- Closer than this the arrow's direction is meaningless
+local MIN_ARROW_DISTANCE_STUDS = 0.5
+-- How long StrikeTrace watches the drawn ball settle after a Strike or Correct
+local TRACE_SETTLE_SECONDS = 0.5
+-- Longer than any answer to a strike takes; the server sends none for a
+-- request it drops as malformed or from a dead Player
+local PREDICTION_TIMEOUT_SECONDS = 1
+
+local Module = {}
+
+local player = Players.LocalPlayer
+local currentView: View? = nil
+local requestCourtSync: RemoteEvent? = nil
+
+local function isInCourt(): boolean
+	return player:GetAttribute(PlayerAttributes.InCourt) == true
+end
+
+local function getAliveRoot(): BasePart?
+	local character = player.Character
+	local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
+	if character == nil or humanoid == nil or humanoid.Health <= 0 then
+		return nil
+	end
+	return character:FindFirstChild("HumanoidRootPart") :: BasePart?
+end
+
+local function createBallPart(): Part
+	local part = Instance.new("Part")
+	part.Name = "Ball"
+	part.Shape = Enum.PartType.Ball
+	part.Size = Vector3.one * WallDefenseConfig.Ball.Radius * 2
+	part.Anchored = true
+	part.CanCollide = false
+	part.CanQuery = false
+	part.CanTouch = false
+	part.CastShadow = false
+	part.Material = Enum.Material.Neon
+	part.Color = BALL_COLOR
+	return part
+end
+
+-- Where the ball is drawn, kept inside the walls so a correction never shows it through one
+local function getDrawnPosition(view: View): Vector2
+	local radius = WallDefenseConfig.Ball.Radius
+	local position = view.State.Position + view.Offset
+	return Vector2.new(
+		math.clamp(position.X, view.Bounds.MinX + radius, view.Bounds.MaxX - radius),
+		math.clamp(position.Y, view.Bounds.FarZ + radius, view.Bounds.NearZ - radius)
+	)
+end
+
+-- The Player's Court position, or nil without a living character
+local function getPlayerCourtPosition(view: View): (Vector2?, Vector3?)
+	local root = getAliveRoot()
+	if root == nil then
+		return nil, nil
+	end
+
+	local position = view.Frame:PointToObjectSpace(root.Position)
+	return Vector2.new(position.X, position.Z), position
+end
+
+--[[
+	Makes the ball follow a course that began at serverTime, moved forward by
+	the time since, so it shows where the server's ball is now. With
+	isBlended the ball is still drawn where it was and slides onto the new
+	course, which hides small disagreements; without it the ball jumps, as a
+	launch really does. A blend longer than maxBlendedStuds jumps instead,
+	since a gap that large means the picture was wrong, not slightly late.
+]]
+local function setCourse(
+	view: View,
+	position: Vector2,
+	velocity: Vector2,
+	serverTime: number,
+	isBlended: boolean,
+	maxBlendedStuds: number
+)
+	local drawn = view.State.Position + view.Offset
+
+	local state: BallSimulation.State = { Position = position, Velocity = velocity }
+	local elapsed = math.clamp(workspace:GetServerTimeNow() - serverTime, 0, MAX_CATCH_UP_SECONDS)
+	BallSimulation.step(state, elapsed, view.Bounds, WallDefenseConfig.Ball)
+	view.State = state
+
+	local offset = drawn - state.Position
+	view.Offset = if isBlended and offset.Magnitude <= maxBlendedStuds then offset else Vector2.zero
+end
+
+--[[
+	Moves the ball as the server will when it accepts this strike. Returns why
+	it did or did not, which only StrikeTrace reads.
+]]
+local function predictStrike(view: View, aim: Vector3): string
+	if view.State.Velocity == Vector2.zero then
+		return "Stopped"
+	end
+
+	local playerPosition = getPlayerCourtPosition(view)
+	if playerPosition == nil then
+		return "NoRoot"
+	end
+
+	-- Out of range the swing misses, so the ball is left alone. The reach is
+	-- the server's, tolerance included, not the ring's: a swing the server
+	-- would accept but the client did not predict jumps when the answer lands.
+	local reach = WallDefenseConfig.Strike.Radius + WallDefenseConfig.Strike.ServerToleranceStuds
+	if (getDrawnPosition(view) - playerPosition).Magnitude > reach then
+		return "OutOfRange"
+	end
+
+	local courtAim = view.Frame:VectorToObjectSpace(aim)
+	local strikeSpeed = WallDefenseConfig.Ball.Speed * WallDefenseConfig.Ball.StrikeSpeedMultiplier
+	local isRedirected = BallSimulation.redirect(view.State, Vector2.new(courtAim.X, courtAim.Z), strikeSpeed)
+	if not isRedirected then
+		return "InvalidAim"
+	end
+	view.PulseUntil = os.clock() + PULSE_SECONDS
+	view.PendingPredictions += 1
+	view.LastPredictedAt = os.clock()
+	return "Predicted"
+end
+
+local function startSettleTrace(view: View, kind: string)
+	view.Trace.SettleKind = kind
+	view.Trace.SettleUntil = os.clock() + TRACE_SETTLE_SECONDS
+	view.Trace.SettlePeak = 0
+end
+
+-- Logs the client's picture at the moment of a strike, before it is predicted
+local function traceStrike(view: View, aim: Vector3, clickTime: number)
+	local raw = view.State.Position
+	local drawn = getDrawnPosition(view)
+	local playerPosition = getPlayerCourtPosition(view)
+	local pendingBefore = view.PendingPredictions
+	local trace = view.Trace
+	local reason = predictStrike(view, aim)
+	if reason == "Predicted" then
+		startSettleTrace(view, "Predicted")
+	end
+
+	StrikeTrace.log(
+		"C",
+		"strike",
+		"click",
+		clickTime,
+		"predict",
+		reason,
+		"root",
+		playerPosition,
+		"raw",
+		raw,
+		"drawn",
+		drawn,
+		"offset",
+		view.Offset.Magnitude,
+		"wallClamp",
+		(raw + view.Offset - drawn).Magnitude,
+		"rawDist",
+		if playerPosition then (raw - playerPosition).Magnitude else nil,
+		"drawnDist",
+		if playerPosition then (drawn - playerPosition).Magnitude else nil,
+		"reach",
+		WallDefenseConfig.Strike.Radius + WallDefenseConfig.Strike.ServerToleranceStuds,
+		"pending",
+		pendingBefore,
+		"lastMsg",
+		trace.LastKind,
+		"lastSent",
+		trace.LastSentAt,
+		"lastAge",
+		trace.LastAge,
+		"renderDt",
+		trace.LastRenderDelta
+	)
+end
+
+local function renderStep(view: View, deltaSeconds: number)
+	local radius = WallDefenseConfig.Ball.Radius
+	BallSimulation.step(view.State, deltaSeconds, view.Bounds, WallDefenseConfig.Ball)
+
+	view.Offset *= math.exp(-deltaSeconds / OFFSET_TIME_CONSTANT_SECONDS)
+	if view.Offset.Magnitude < 0.01 then
+		view.Offset = Vector2.zero
+	end
+
+	local position = getDrawnPosition(view)
+	local trace = view.Trace
+	trace.LastRenderDelta = deltaSeconds
+	if trace.SettleKind ~= nil then
+		trace.SettlePeak = math.max(trace.SettlePeak, (position - trace.LastDrawn).Magnitude)
+		if os.clock() >= trace.SettleUntil then
+			StrikeTrace.log("C", "settle", "after", trace.SettleKind, "peakFrameMove", trace.SettlePeak)
+			trace.SettleKind = nil
+		end
+	end
+	trace.LastDrawn = position
+
+	-- A stopped ball is waiting to relaunch after a miss
+	local isMissed = view.State.Velocity == Vector2.zero
+	local pulse = math.max(view.PulseUntil - os.clock(), 0) / PULSE_SECONDS
+
+	local ball = view.Ball
+	ball.CFrame = view.Frame * CFrame.new(position.X, view.FloorTop + WallDefenseConfig.Ball.Height, position.Y)
+	ball.Size = Vector3.one * radius * 2 * (1 + PULSE_GROWTH * pulse)
+	ball.Color = if isMissed then MISSED_COLOR else BALL_COLOR
+	ball.Transparency = if isMissed then MISSED_TRANSPARENCY else 0
+
+	local playerPosition, playerCourtPosition = getPlayerCourtPosition(view)
+	if playerPosition == nil or playerCourtPosition == nil then
+		view.Range:Update(nil, nil, false)
+		return
+	end
+
+	local toBall = position - playerPosition
+	local isInRange = not isMissed and toBall.Magnitude <= WallDefenseConfig.Strike.Radius
+	local arrowDirection = if isMissed or toBall.Magnitude < MIN_ARROW_DISTANCE_STUDS then nil else toBall.Unit
+	view.Range:Update(
+		view.Frame * CFrame.new(playerCourtPosition.X, view.FloorTop, playerCourtPosition.Z),
+		arrowDirection,
+		isInRange
+	)
+end
+
+local function destroyView()
+	local view = currentView
+	if view ~= nil then
+		currentView = nil
+		view.Trove:Destroy()
+	end
+end
+
+local function createView(sync: CourtBallMessage.Sync)
+	-- Only ever one view, so repeated Courts leave no second ball or connection
+	destroyView()
+
+	local trove = Trove.new()
+	local folder = trove:Add(Instance.new("Folder"))
+	folder.Name = "CourtVisuals"
+
+	local ball = createBallPart()
+	ball.Parent = folder
+	local view: View = {
+		Trove = trove,
+		Frame = sync.Frame,
+		FloorTop = sync.FloorTop,
+		Bounds = sync.Bounds,
+		State = { Position = sync.Position, Velocity = sync.Velocity },
+		Offset = Vector2.zero,
+		PendingPredictions = 0,
+		LastPredictedAt = 0,
+		Ball = ball,
+		Range = StrikeRangeIndicator.new(folder, WallDefenseConfig.Strike.Radius),
+		PulseUntil = 0,
+		Trace = {
+			LastRenderDelta = 0,
+			LastDrawn = sync.Position,
+			SettleUntil = 0,
+			SettlePeak = 0,
+		},
+	}
+	setCourse(view, sync.Position, sync.Velocity, sync.Time, false, MAX_BLENDED_OFFSET_STUDS)
+
+	trove:Connect(RunService.RenderStepped, function(deltaSeconds: number)
+		renderStep(view, deltaSeconds)
+	end)
+	folder.Parent = workspace
+	currentView = view
+end
+
+local function onCourtBallMessage(message: CourtBallMessage.Message)
+	if message.Kind == "Sync" then
+		if isInCourt() then
+			createView(message :: CourtBallMessage.Sync)
+		end
+		return
+	end
+
+	-- Messages sent before the Sync describe a picture the client has not got
+	local view = currentView
+	if view == nil then
+		return
+	end
+
+	local event = message :: CourtBallMessage.Event
+
+	-- A strike the server dropped without an answer must not hold back
+	-- corrections forever
+	if view.PendingPredictions > 0 and os.clock() - view.LastPredictedAt > PREDICTION_TIMEOUT_SECONDS then
+		view.PendingPredictions = 0
+	end
+
+	--[[
+		While a predicted strike is unanswered, a Bounce comes from the course the
+		strike replaced: the server sends its Strike before any bounce of the new
+		course, on the same remote. That Strike already includes the bounce, so
+		applying the Bounce would only undo the prediction until it arrives.
+	]]
+	if event.Kind == "Bounce" and view.PendingPredictions > 0 then
+		if StrikeTrace.isEnabled() then
+			StrikeTrace.log("C", "message", "kind", "Bounce", "sent", event.Time, "ignored", "PendingStrike")
+		end
+		return
+	end
+
+	-- A launch moves the ball to a new place, so it is the one course change that is never blended
+	local isBlended = event.Kind ~= "Launch" and event.Kind ~= "Miss"
+	-- A refusal can leave the ball far from where the Player's strike sent it,
+	-- and a slide over a few frames reads better than a teleport
+	local maxBlendedStuds = if event.Kind == "Correct" then math.huge else MAX_BLENDED_OFFSET_STUDS
+	local isTraced = StrikeTrace.isEnabled()
+	local drawnBefore = if isTraced then getDrawnPosition(view) else Vector2.zero
+	setCourse(view, event.Position, event.Velocity, event.Time, isBlended, maxBlendedStuds)
+
+	if event.Kind == "Strike" then
+		if view.PendingPredictions > 0 then
+			-- The pulse already played when this strike was predicted
+			view.PendingPredictions -= 1
+		else
+			-- Another Player's strike, or one this client judged out of range
+			view.PulseUntil = os.clock() + PULSE_SECONDS
+		end
+	elseif event.Kind == "Correct" then
+		view.PendingPredictions = math.max(view.PendingPredictions - 1, 0)
+		view.PulseUntil = 0
+	end
+
+	if isTraced then
+		local age = workspace:GetServerTimeNow() - event.Time
+		local trace = view.Trace
+		trace.LastKind = event.Kind
+		trace.LastSentAt = event.Time
+		trace.LastAge = age
+		if event.Kind == "Strike" or event.Kind == "Correct" then
+			startSettleTrace(view, event.Kind)
+		end
+		StrikeTrace.log(
+			"C",
+			"message",
+			"kind",
+			event.Kind,
+			"sent",
+			event.Time,
+			"age",
+			age,
+			"error",
+			(drawnBefore - view.State.Position).Magnitude,
+			"blended",
+			view.Offset ~= Vector2.zero,
+			"pending",
+			view.PendingPredictions
+		)
+	end
+end
+
+local function onInCourtChanged()
+	if not isInCourt() then
+		destroyView()
+		return
+	end
+
+	local remote = requestCourtSync
+	if remote ~= nil then
+		remote:FireServer()
+	end
+end
+
+local function onStrikeSent(aim: Vector3, clickTime: number)
+	local view = currentView
+	if view == nil then
+		if StrikeTrace.isEnabled() then
+			StrikeTrace.log("C", "strike", "click", clickTime, "predict", "NoView")
+		end
+		return
+	end
+
+	view.Range:Flash()
+	if StrikeTrace.isEnabled() then
+		traceStrike(view, aim, clickTime)
+	else
+		predictStrike(view, aim)
+	end
+end
+
+local function setUpAsync()
+	local remotes = ReplicatedStorage.Shared:WaitForChild("Remotes")
+	local courtBall = remotes:WaitForChild("CourtBall") :: RemoteEvent
+	requestCourtSync = remotes:WaitForChild("RequestCourtSync") :: RemoteEvent
+
+	-- Listening before asking, so the answer cannot arrive unheard
+	courtBall.OnClientEvent:Connect(onCourtBallMessage)
+	player:GetAttributeChangedSignal(PlayerAttributes.InCourt):Connect(onInCourtChanged)
+	if isInCourt() then
+		onInCourtChanged()
+	end
+end
+
+function Module.init() end
+
+function Module.start()
+	CourtInputController.StrikeSent:Connect(onStrikeSent)
+
+	task.spawn(setUpAsync)
+end
+
+return Module

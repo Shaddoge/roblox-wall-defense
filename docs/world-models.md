@@ -53,9 +53,22 @@ Tag: `Venue`, with a string attribute `VenueId` of `FreeBattle` or `Arena`. Veri
 
 Free Battle treats every Venue with `VenueId = "FreeBattle"` as a map and rotates them in name order. Arena uses the first Venue found with `VenueId = "Arena"`, takes all its `VenueSpawn` parts in no guaranteed order, and gives them out in the order Participants arrive. The current Arena Venue is a round placeholder island with eight spawns and no walls. There is no territory, wall or ball contract yet.
 
-## Wall Defense Court (planned)
+## Wall Defense Solo Court
 
-Not a contract yet. Milestone 0.1 builds the first placeholder Court and records here what the code actually finds: the tags, child names, spawn-to-Territory mapping, Ball spawn, return Wall, reset boundary and the attributes holding tunable values. Keep it inside the Venue convention above, so it does not need a second way of finding spawns.
+Placeholder: `src/world/SoloCourt.model.json`, read by `src/server/Court.luau` (`Court.new(model)`), which errors at setup with the missing name if the contract is broken. It is a Venue (tag `Venue`) with `VenueId = "SoloCourt"`, so Free Battle and Arena, which only take their own ids, ignore it, and its spawn follows the Venue convention. `PracticeService` clones it for each Solo Practice Session and hides the original in `ServerStorage` at server start; in edit mode it stands in the world as a plain graybox.
+
+| Child | Type | Contract |
+| --- | --- | --- |
+| `Floor` | BasePart, anchored | Sets the Court's frame: its `CFrame` is the origin and axes of Court space, and its top face is the floor the ball's height is measured from. Court Z grows toward the Player; the far wall has the smaller Z. |
+| `LeftWall`, `RightWall` | BasePart, anchored | Ball bounces off their inner faces. Must be axis-aligned with `Floor`; `Size.X` is their thickness. |
+| `FarWall` | BasePart, anchored | The return wall: the ball bounces off its inner face. `Size.Z` is its thickness. |
+| `NearWall` | BasePart, anchored | The defensive wall. In 0.1 a ball touching its inner face is a Miss (the ball stops and relaunches after a delay); it also keeps avatars from leaving the Court. |
+| `PlayerSpawn` | BasePart, tag `VenueSpawn` | The character is placed 3 studs above its `CFrame`, so its rotation is the facing: unrotated, it faces the far wall. |
+| `BallSpawn` | BasePart | Only its X and Z in Court space are used, and they must lie inside the walls clear of the ball's radius. The height comes from `WallDefenseConfig`. |
+
+The Court needs the model fixed in place once built (a clone is moved before the Court is built); it reads the frame and bounds once. The ball height, radius, speed and launch spread come from `src/shared/WallDefenseConfig.luau`, not from attributes. The reset boundary is the near wall's inner face. The ball is not an Instance in the model: each client draws a local ball from the server's events (see the Presentation row in [architecture.md](architecture.md)), so the Court needs no ball Part. Set the model's `ModelStreamingMode` to Atomic.
+
+Not yet defined: territories, ball spawns and walls for more than one Player (0.2 onward).
 
 ## Replacing a placeholder with a Blender model
 

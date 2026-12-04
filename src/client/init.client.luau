@@ -6,6 +6,8 @@ local ReplicaClient = require(ReplicatedStorage.ReplicaClient)
 
 local AfkIndicatorController = require(script.AfkIndicatorController)
 local AutoQueueController = require(script.AutoQueueController)
+local CourtBallController = require(script.CourtBallController)
+local CourtInputController = require(script.CourtInputController)
 local FreeBattleController = require(script.FreeBattleController)
 local FreeSpinWheelController = require(script.FreeSpinWheelController)
 local GachaStationController = require(script.GachaStationController)
@@ -40,6 +42,8 @@ local controllers: { Controller } = {
 	LeaderboardBoardController,
 	MatchmakingController,
 	AfkIndicatorController,
+	CourtInputController,
+	CourtBallController,
 }
 
 for _, controller in controllers do

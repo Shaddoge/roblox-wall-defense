@@ -2,6 +2,111 @@
 
 Newest entry first. Each entry records what was observed, what changed because of it, and the next test. Fun is judged by the developer; record the verdict in their words, not as a claim.
 
+## 2026-12-05: 4G trace, a hit the client did not predict
+
+**Developer feedback:** the speed boost is "okay for now".
+
+**Developer trace (Studio's 4G network simulation, message age about 0.134 s):** 8 strikes; 7 were predicted and confirmed with errors of 0.07 to 0.53 studs and peak one-frame moves of 0.81 to 0.91. At click `…014.106` the client measured 9.04 studs to the ball, outside its 8-stud reach, so it did not predict. The server judges up to `Radius + ServerToleranceStuds` (9) at the click, and accepted. The Strike arrived as an unpredicted strike 27.4 studs from the drawn ball and snapped. That message's age was 0.251 s, against the usual 0.134, probably 4G jitter.
+
+**Changed:** the client predicts up to the server's reach (radius plus tolerance, 9). The ring and arrow still show the 8-stud radius, so the last stud is invisible forgiveness. The trace's `radius=` field is now `reach=`.
+
+**Not checked:** a Studio rerun; the developer's next 4G session.
+
+## 2026-12-05: A strike that looked refused, and the strike speed boost
+
+**Developer trace (their session, about 80 ms each way):** at click `…076.626` the ball was 0.4 studs from the right wall. The server had bounced it 19 ms before the click; that Bounce arrived after the click and replaced the prediction (error 4.9 studs). The server's Strike, which was **accepted**, then arrived 12 studs from the drawn ball and snapped (peak one-frame move 12.7 studs). The other five strikes in the trace had errors under 1.2 studs and peaks under 1 stud.
+
+**Changed:**
+- **Stale bounces:** the client ignores Bounce messages while a predicted strike is unanswered (forgotten after 1 s).
+- **Strike speed boost (the developer's request):** a strike sends the ball at 1.25 × base (50), and each bounce takes 5 off until it is back at 40 (`Ball.StrikeSpeedMultiplier`, `Ball.BounceSpeedLoss`). It lives in `BallSimulation.step`, so server, rewind history and client prediction share it. `step` now takes the ball rules (`WallDefenseConfig.Ball`) in place of the radius.
+
+**Observed (Studio solo playtest through the MCP):**
+- **Simulation:** a 50-speed ball bounced at 45 then 40 and then missed. A corner hit slowed it once. A 40-speed ball stayed at 40.
+- **Strike just before a wall, 60 ms each way, 9 strikes:** every stale Bounce was ignored, and every confirming Strike blended (errors 2.2 to 3.3 studs) instead of snapping. The peak one-frame move was 4.1 to 4.7 studs. A per-frame sample showed why: the unfocused Studio client only redrew every fourth frame (about 15 fps), so each drawn step was about 3.3 studs at 50 studs/s. The larger errors come from the same low frame rate. Settle peaks from unfocused MCP runs are not comparable with a focused session.
+
+**Not checked:** how the boost feels; whether 50 is readable on mobile; the same strike case at a normal frame rate.
+
+**Next test:** play with the trace on; check that strikes near a wall no longer jump, and say whether the boost feels right.
+
+## 2026-12-05: Strike diagnostics, first measurements (sync task 1)
+
+**Observed (Studio solo playtest through the MCP; scripted input that fires `RequestStrike` and the live `StrikeSent` signal, as a real click does; no human feel check):**
+
+- **Trace off:** no `[StrikeTrace]` lines.
+- **Parity with 7c:**
+  - A claim 6 studs toward a ball 10 away was `Struck`, and the honest claim was `OutOfRange`.
+  - A claim 35 studs toward a ball 30 away was clamped by 19 studs and refused as `OutOfRange` (14 from the clamped point).
+  - A NaN position was `Malformed`.
+  - Three runs of swings sent 0, 0.35 and 0.55 s gave Struck, Struck, Cooldown. A first run under the default playtest profile (about 50 ms delay, 20 to 30 ms jitter, 0.5% loss) gave Struck, Struck, Struck: the third request's age jumped from 0.13 to 0.28 s, so it arrived 0.35 s after the second.
+- **Stationary rally, 60 ms each way:** 18 of 18 struck. Server age about 0.123 s, client message age about 0.142 s. The client's raw ball and the server's sampled ball differed by up to about 0.5 studs, the step-sized phase error expected from send-time stamps. Blend offsets at the click were under 0.41 studs.
+- **Moving and dashing, 60 ms each way (9 swings, 14 dashes):** 9 of 9 struck. Twice the client's claim differed from the server's root: by 3.2 studs, and by 8.9 studs right after a dash. In the second case the ball was 14.4 studs from the server's root, so the claim is what made the strike count.
+- **Late save (`StrikeReproHarness.nearMiss`, `TryStrike` called directly):** a strike judged 0.15 s back, from 3 studs before the near wall, after the miss was committed, was refused as `Missed`. This confirms the committed-Miss barrier.
+- **Cooldown under jitter (30 ms delay and 60 ms jitter each way, 20 swings 0.4 s apart):** 20 of 20 struck. Arrival gaps went down to 0.368 s, and 7 of the 19 gaps were under 0.4 s. A strict 0.4 s server cooldown would have refused those; the 0.1 s slack absorbed them.
+- **Simulation clock:** the Court had thrown away 1.77 s of catch-up time by the time of these runs (`dropped=`), probably at playtest start. The Court clock and server time are not a fixed offset apart.
+
+**Not measured:** drawn-versus-simulated overlap during a large `Correct` blend (no refusal happened in the moving run, so there was no correction to swing through); the `settle` line after a `Correct`; a real connection; touch and controller.
+
+**Reading:** with no opponents, the refusals traced so far are the late-save barrier and genuine out-of-range claims. The 16-stud claim and the 0.1 s slack are doing real work for dashes and jitter. Removing them in task 3 needs a replacement measured against these same cases.
+
+**Next test:** the drawn-versus-simulated case (provoke a refusal, then swing during the slide), and a human session with the trace on, to classify any refusal the developer actually feels.
+
+## 2026-12-05: Strike prediction investigation (source review; no new playtest)
+
+**Request:** investigate remaining predicted strikes refused by the server, preserving authority and stopping before architectural implementation.
+
+**Found by reading the current working tree:** timestamps and bounded ball-course rewind already exist. Client overlap uses a smoothed/clamped drawn point; server overlap uses historical ball state and an arrival-time root plus a claim clamped to 16 studs. Course payloads carry send time rather than their exact state time. A committed Miss blocks historical validation, old messages can replace pending predictions without request ids/revisions, and arrival jitter can still defeat the shortened server cooldown. Position allowance plus server strike range permits a historical ball center up to 25 studs from the server-observed root. These mechanisms explain possible failures; the earlier 13/14 run's single refusal remains unclassified.
+
+**Recorded:** implementation evidence, clock/history limitations, fairness costs, native Server Authority review, diagnostics and an incremental proposal in [architecture.md](architecture.md#solo-rally-strike-synchronization-investigation-2026-12-05); reproducible profiles and acceptance cases S-1 to S-8 in [gameplay-rules.md](gameplay-rules.md#proposed-strike-synchronization-acceptance-tests). All proposed behavior remains unimplemented and awaits review. Existing developer/staged changes were preserved.
+
+**Assumptions:** milestone 0.1; current numerical geometry and age cap are the starting point; no controller migration, full-world rollback or production publishing. Server-received root history alone cannot establish exact client character position at click time. A conservative committed-event policy will intentionally reject some late saves.
+
+**Checks:** `selene src` (zero errors/warnings), `stylua --check src`, `rojo build default.project.json` to a temporary scratch place, and `git diff --check` passed. The installed Rokit tools could not resolve their paths inside the sandbox; rerunning the three toolchain checks outside it succeeded.
+
+**Not checked:** no Studio MCP was connected in this session, so no new runtime measurements, profile runs, place settings inspection or human feel assessment were possible. Earlier playtest results are historical evidence, not rerun results.
+
+**Next test, after review:** add Studio-only correlated diagnostics without changing behavior; reproduce moving/Dash strikes, correction-offset overlap, a strike immediately before Miss, and compressed cooldown arrivals. Classify every refusal before approving the temporal and movement-validation changes.
+
+## 2026-12-05: Strikes the server refused (0.1 step 7c)
+
+**Developer feedback (their words):** "there are moments that the client hit it for a bit so it goes toward the location, but it looks like the server rejected it so it looks like it teleported".
+
+**Observed (Studio solo playtest through the MCP, 60 ms injected each way, before the fix):** the server's copy of the Player reached each position 0.35 to 0.38 s after the client did. That is about 6 studs while walking and up to 16 right after a dash. The client predicted a hit from its own position; the server judged the strike from the stale copy, refused it, and the resulting `Correct` was larger than 8 studs, so it skipped the blend and snapped. Two further causes are likely but not measured: the client's cooldown starts at send and the server's at arrival, and both sides decided at exactly the radius.
+
+**Changed:** `RequestStrike` carries the client's position; `StrikeService` uses it within `Strike.MaxPositionErrorStuds` (16) of the server's copy; `Court:TryStrike` accepts `Radius + Strike.ServerToleranceStuds` (1); the server's cooldown is `CooldownSeconds - Strike.ServerCooldownSlackSeconds` (0.1); a `Correct` message always slides the ball instead of jumping. See [architecture.md](architecture.md), Strike timing.
+
+**Decision and cost:** the 16-stud limit is the developer's choice, so a dash then strike save works. It is also how far a cheating client could stretch its reach. That is acceptable with no opponents and is a placeholder: replace it at 0.2 with a server history of each Player's position, judged at the click time.
+
+**Checks:** `selene src`, `stylua --check src` and `rojo build` pass. In a Studio solo playtest, with the ball pinned nearly still and requests sent straight to `RequestStrike`:
+
+- A position claimed 6 studs toward a ball 10 studs from the server's copy was accepted; the honest claim was refused.
+- A claim 35 studs toward a ball 30 away was refused, because it is held to 16 studs of the server's copy.
+- A NaN, infinite, string or missing position was dropped.
+- Swings 0.35 s apart were both accepted; a third 0.2 s later was refused.
+
+With 60 ms injected each way, a script walked the Player at the ball and swung whenever the client's ball was within 7.5 studs: 13 of 14 swings were struck and 1 was refused (cause not investigated).
+
+**Not checked:** the size of the client's jump after that one refusal (the always-slide change is untested in motion); PC, touch and controller feel; a real internet connection; strikes during a real dash; the dash cooldown, which has the same send-versus-arrival difference and is unchanged.
+
+**Next test:** walk and dash into the ball on a real connection, and say whether a hit that looked good on your screen now stays hit.
+
+## 2026-12-05: Strike lag and the ball arrow (0.1 step 7b)
+
+**Developer feedback (their words):** "hitting the ball kinda felt desync/lag because when the trajectory changes, the position jumps"; a strike range "with an arrow pointing at the ball" is also important.
+
+**Observed (Studio solo playtest through the MCP, one client, no human feel check):**
+
+- Before: after a click the client ball kept its old heading for about 0.2 s, then jumped about 9 studs onto the new course when the server's `Strike` message arrived (the harness's own round trip was about 0.18 s).
+- After, with prediction, a rewinding server and blended corrections: at the harness's round trip (6 accepted strikes) and at +120 ms (3 accepted strikes), the ball turned within one frame of the click (15 to 17 ms) and the largest one-frame jump around each strike was 0.10 to 0.20 studs.
+- With a 0.31 s one-way delay, past the 0.2 s rewind limit, the server refused all 4 strikes and sent `Correct`; the client ball went back. This is the intended limit, not a bug.
+- Server logic, checked on a test Court driven by hand (12 cases): rewind 0 matches the old behavior; a ball that just left range is struck when rewound 0.1 s and ends on the analytic course; the rewind limit holds, and NaN or negative values count as no rewind; a ball stopped at the rewound moment is refused; a strike before the launch is taken at the launch; a miss inside the window schedules one relaunch and fires `Strike` then `Miss`; the history stays short and a later rewind follows the new course.
+- The arrow was checked in a top-down screenshot: it points at the ball, white outside the range and orange inside. The first version was a speck (scaled text caps at 100 pixels, so the canvas had to shrink) and low-contrast; both were fixed.
+
+**Changed:** `RequestStrike` carries the click's server time; `Court:TryStrike` judges the strike as of then (limit `Strike.MaxRewindSeconds` = 0.2); `Correct` message on a refusal; client prediction and blending in `CourtBallController`; the arrow in `StrikeRangeIndicator`. See [architecture.md](architecture.md), Strike timing.
+
+**Not checked:** PC, touch and controller feel; a real internet connection with jitter and loss; strikes with the Player moving fast; whether 0.2 s of reach is fair once there are two Players.
+
+**Next test:** play on a real connection (or `set_network_profile` yourself) and say whether a hit now reads as immediate, whether the arrow helps, and whether the reach feels too forgiving.
+
 ## 2026-12-05: Repository setup baseline (no playtest)
 
 **Observed (command line only, no Studio playtest was run):**

@@ -30,6 +30,9 @@ local leaveQueuePlayers: { [Player]: true? } = {}
 local idlePlayers: { [Player]: true? } = {}
 -- In an Arena Match, between endReservation and requeue
 local playingPlayers: { [Player]: true? } = {}
+-- Held out by another activity (Solo Practice). Only server code sets this, so
+-- the client's Auto Queue toggle cannot put the Player back in the Queue.
+local blockedPlayers: { [Player]: true? } = {}
 local leaveQueueCooldowns: { [Player]: Cooldown.Cooldown? } = {}
 local idleCooldowns: { [Player]: Cooldown.Cooldown? } = {}
 
@@ -37,6 +40,7 @@ local function canQueue(player: Player): boolean
 	return not leaveQueuePlayers[player]
 		and not idlePlayers[player]
 		and not playingPlayers[player]
+		and not blockedPlayers[player]
 		and PlayerService.getRecord(player) ~= nil
 end
 
@@ -94,6 +98,7 @@ local function onPlayerLeaving(player: Player)
 	leaveQueuePlayers[player] = nil
 	idlePlayers[player] = nil
 	playingPlayers[player] = nil
+	blockedPlayers[player] = nil
 	leaveQueueCooldowns[player] = nil
 	idleCooldowns[player] = nil
 end
@@ -183,6 +188,20 @@ function Module.setIdle(player: Player, isIdle: boolean)
 	idlePlayers[player] = if isIdle then true else nil
 	player:SetAttribute(PlayerAttributes.Afk, if isIdle then true else nil)
 	if isIdle then
+		leaveQueue(player)
+	else
+		addToQueue(player)
+	end
+end
+
+--[[
+	Takes the Player out of the Queue and keeps them out, whatever their Auto
+	Queue setting or input, until it is cleared. Clearing queues them again
+	unless another reason still applies.
+]]
+function Module.setBlocked(player: Player, isBlocked: boolean)
+	blockedPlayers[player] = if isBlocked then true else nil
+	if isBlocked then
 		leaveQueue(player)
 	else
 		addToQueue(player)

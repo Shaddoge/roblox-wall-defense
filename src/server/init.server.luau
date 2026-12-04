@@ -1,6 +1,8 @@
 --!strict
 
 local ArenaService = require(script.ArenaService)
+local CourtBallService = require(script.CourtBallService)
+local DashService = require(script.DashService)
 local DebugService = require(script.DebugService)
 local FreeBattleService = require(script.FreeBattleService)
 local FreeSpinService = require(script.FreeSpinService)
@@ -11,10 +13,12 @@ local LeaderboardService = require(script.LeaderboardService)
 local MatchmakingService = require(script.MatchmakingService)
 local PlayerDataStore = require(script.PlayerDataStore)
 local PlayerService = require(script.PlayerService)
+local PracticeService = require(script.PracticeService)
 local ProfileService = require(script.ProfileService)
 local QueueService = require(script.QueueService)
 local SeasonService = require(script.SeasonService)
 local SessionService = require(script.SessionService)
+local StrikeService = require(script.StrikeService)
 
 --[[
 	init sets up the service's own state and must not use other services.
@@ -36,6 +40,12 @@ local services: { Service } = {
 	GachaService,
 	FreeSpinService,
 	SessionService,
+	-- Before QueueService, so its PlayerJoined handler holds a Player out of the
+	-- Queue before the Queue considers them
+	PracticeService,
+	StrikeService,
+	DashService,
+	CourtBallService,
 	QueueService,
 	FreeBattleService,
 	ArenaService,

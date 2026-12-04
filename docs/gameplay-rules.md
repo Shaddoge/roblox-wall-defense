@@ -1,6 +1,6 @@
 # Gameplay Rules
 
-Mechanics for Wall Defense. Nothing here is implemented yet; every value is a starting point to tune by playtesting, not final balance. The vision, modes and rewards are in [game-design.md](game-design.md), terms in [GLOSSARY.md](../GLOSSARY.md), and ownership and the integration boundary in [architecture.md](architecture.md).
+Mechanics for Wall Defense. The ball, strike, dash, input and the client's drawing of the ball and strike range are built for the Solo Practice Court (0.1 steps 1 to 7) but not yet checked in a Studio playtest; there are no walls, lives or elimination. Every value is a starting point to tune by playtesting, not final balance. The vision, modes and rewards are in [game-design.md](game-design.md), terms in [GLOSSARY.md](../GLOSSARY.md), and ownership and the integration boundary in [architecture.md](architecture.md).
 
 Marks: **Confirmed** is a design decision, **Proposed** is a value or rule to test, **Experimental** needs investigation, **Deferred** is outside the current milestones.
 
@@ -13,13 +13,24 @@ The server owns the ball's trajectory, wall damage and elimination. A client onl
 - **Confirmed:** third-person R15 with standardized competitive dimensions, and identical gameplay ranges and movement rules for every Player.
 - **Confirmed:** mobile-first. PC and touch must both be comfortable to move, aim, strike and dash.
 - **Proposed:** Speed-up checkpoints inherited from the template raise WalkSpeed (see [architecture.md](architecture.md)). That conflicts with identical movement rules, so a Wall Defense mode must not use that reaction; ball speed is the candidate.
-- **Experimental:** avatar jump restrictions.
+- **Confirmed:** no jumping in a Court. The server sets the character's JumpHeight and JumpPower to 0 on every spawn (`Court:PrepareCharacter`), which also hides Roblox's touch jump button.
+- **Confirmed:** movement and camera use the standard Roblox controls on every device. Strike area and cooldowns are the same on every device and come only from `WallDefenseConfig`.
+
+| Action | PC | Controller | Touch |
+| --- | --- | --- | --- |
+| Strike | M1 | RT | Tap a world point |
+| Dash | E | RB | Dedicated button, bottom right |
+| Parry (**Experimental**, not built) | R | LT | None yet |
+
+- **Proposed:** PC and touch aim the strike with the pointer, but never by raycasting the world, so a part behind the character cannot block the aim. The camera ray is intersected with the horizontal plane through the character, and the strike goes from the character toward that point. A ray that never reaches the plane, such as a cursor above the horizon, uses its own flat direction instead. A controller strikes along the flattened camera direction.
+- **Proposed:** a dash goes along the move input, or the way the avatar faces when standing still.
+- **Proposed:** on touch, a tap strikes (a touch that ends within 0.3 seconds and 10 pixels of where it began); a longer or moving touch is camera or thumbstick input and never strikes.
 
 ## Ball
 
 - **Confirmed:** one simple, non-homing ball per Court.
 - **Confirmed:** constant Y-height, movement in X and Z only, ricochets off walls, no vertical bounce.
-- **Confirmed:** constant speed to start.
+- **Confirmed (changed 2026-12-05 by the developer):** the base speed is constant. A strike sends the ball faster, at `Ball.StrikeSpeedMultiplier` times the base speed. Each wall bounce then takes `Ball.BounceSpeedLoss` off until it is back at the base speed (50, 45, 40 with the starting values; a corner counts as one bounce). A launch is always at base speed. Between bounces the speed is constant, so the ball still moves in straight lines and client and server stay in step.
 - **Proposed:** waist height as the Y-height.
 - A Court that has no ball in play resets or relaunches it promptly after a missed or stalled return.
 - **Experimental:** acceleration, speed caps, aim assistance.
@@ -31,11 +42,20 @@ The server owns the ball's trajectory, wall damage and elimination. A client onl
 - **Confirmed:** default baseball bat as the visual identity, with a placeholder tool and a readable swing effect first.
 - **Proposed:** omnidirectional detection as the testable baseline, so a ball beside or behind the Player can be struck. Aim input, radius, strike window and cooldown stay tunable.
 - A strike that is out of range, on cooldown, from a non-Participant or in the wrong phase changes nothing.
+- **Proposed, strike timing:** a strike is judged as of the moment the Player pressed the button, within a limit (`Strike.MaxRewindSeconds`), so a Player's latency does not make the ball turn late or jump. The range is checked against where the ball was at that moment. The cost is that reach can grow by up to `MaxRewindSeconds x ball speed` on an approaching ball (8 studs at 0.2 s and 40 studs/s). A strike older than the limit is judged as of the limit, so a Player past it (about 0.2 s one way) finds the server refusing strikes the client showed as hits; the ball then slides back to where it really is.
+- **Proposed, strike position (placeholder):** the server's copy of the Player trails the client's by about a third of a second, so the request carries the position the Player was at, and the server uses it within `Strike.MaxPositionErrorStuds` of its own copy. The server also allows `Strike.ServerToleranceStuds` over the radius and a cooldown shorter by `Strike.ServerCooldownSlackSeconds`. The cost is up to 16 studs of extra reach for a cheating client; it is replaced by a server position history before opponents exist (0.2).
+- **Proposed, feedback (placeholder visuals, display only):**
+  - A ring on the floor under the Player shows the strike range. It is faint, turns yellow while the ball is inside it, and is hidden while the ball waits to relaunch or the Player is dead.
+  - An arrow just inside the ring's edge points at the ball. It is white while the ball is outside the range and orange while it is inside, and is hidden while the ball waits to relaunch.
+  - The ring flashes white the moment a strike request is sent, whether or not the server accepts it, so the Player sees their swing at once.
+  - With the ball in range, a strike turns the ball at once on the Player's screen and the ball pulses larger; the server's answer confirms it, or sends the ball back if the strike was refused. The ball turns faded red while it waits to relaunch after a miss. The ring and arrow colors come from the client's copy of the ball, so at the range edge they can disagree with the server by the distance the ball moves in the time a message takes.
+  - Swing animation, a bat, sounds and hit effects are deferred to 0.8.
 
 ## Dash
 
 - **Confirmed:** a cooldown-based directional dash for interception and emergency saves.
 - **Proposed:** movement only, with no passive strike.
+- The request carries a direction; its vertical part is ignored and a zero or non-finite direction changes nothing. The server moves the character at the dash speed for the dash distance, stopping early against a wall. A dash on cooldown, from a non-Participant or while dead changes nothing.
 - **Experimental:** automatic interception.
 
 ## Walls and elimination
@@ -63,15 +83,25 @@ One shared ball per Court, reflecting off neutral walls. Placeholder Parts only 
 
 ## Tunable values
 
-All are starting guesses. They live in one shared config module, added at 0.1, never inside services.
+All are starting guesses. They live in `src/shared/WallDefenseConfig.luau`, never inside services. Lengths are studs and times seconds.
 
 | Value | Starting point | Notes |
 | --- | --- | --- |
-| Ball Y-height | about waist height | Tuning choice |
-| Ball speed | constant, unset | Pick during 0.1 playtests |
-| Strike radius | unset | Omnidirectional baseline |
-| Strike cooldown and window | unset | |
-| Dash distance, speed, cooldown | unset | |
+| Ball radius | 1.5 | Proposed |
+| Ball Y-height | 2.5 above the Court floor | Proposed; about waist height |
+| Ball speed | 40, base | Proposed; pick during 0.1 playtests. Launch speed and the lowest a bounce slows the ball to |
+| Strike speed multiplier | 1.25 (50) | Proposed. Speed of a struck ball, as a multiple of the base speed |
+| Bounce speed loss | 5 | Proposed. Speed lost at each bounce while above the base speed |
+| Relaunch delay after a miss | 1 | Proposed |
+| Strike radius | 8, horizontal, from the Player to the ball's center | Proposed; omnidirectional baseline |
+| Strike cooldown | 0.4 | Proposed. No strike window yet: the server decides the strike when the request arrives |
+| Strike rewind limit | 0.2 | Proposed. Longest the server looks back to judge a strike, in seconds; trades fairness against Players with more latency |
+| Strike position error limit | 16 | Proposed placeholder. Furthest the reported position may be from the server's copy of the Player, in studs; also the size of the cheating loophole |
+| Strike server tolerance | 1 | Proposed. Studs the server allows over the strike radius |
+| Strike server cooldown slack | 0.1 | Proposed. Seconds taken off the cooldown the server enforces, so network jitter cannot refuse a legal swing |
+| Dash distance, speed, cooldown | 16, 80, 1.5 | Proposed |
+| Simulation step | 1/60 | Fixed step of the server's ball simulation |
+| Strike trace (`Diagnostics.StrikeTrace`) | false | Studio-only diagnostics, not a gameplay value; see [architecture.md](architecture.md#studio-only-diagnostics-to-add-first) |
 | Classic Defense lives | 3 | Proposed |
 | Breakthrough panels | 3 | Confirmed |
 | Match length | unset | Must be tuned short; the longest length stays as a safety net |
@@ -91,6 +121,34 @@ Each is run in a single Studio playtest unless it says otherwise. Fun is a human
 - **R-8:** After many resets there is no duplicate ball, timer, input or connection.
 - **R-9:** Outside the development harness, the inherited Lobby, Free Battle and Arena behave as before.
 - **R-10:** The developer can sustain a rally and intentionally bank a shot, with no Rewards and no elaborate assets.
+
+## Proposed strike synchronization acceptance tests
+
+Investigation only (2026-12-05), **not implemented or run**. See the [architecture investigation](architecture.md#solo-rally-strike-synchronization-investigation-2026-12-05). Existing strike timing/position descriptions above document the current prototype, not an approved secure competitive contract. Receipt-time character history is not automatically history of the character at input time. These tests supplement R-4/R-5/R-6/R-8; they do not advance the milestone.
+
+- **S-1, geometry and presentation:** stationary character; ball center at 7.9, 8.0, 8.1, 8.9, 9.0 and 9.1 studs, including beside/behind the Player. Client prediction follows 8; server allowance follows 9. Neither adds ball radius. Force a correction with raw distance 10 and drawn distance 7.5; the ready indication must not assert overlap based only on the cosmetic offset. Report both distances and the explicit prediction policy.
+- **S-2, times:** sweep input across a fixed step and a ricochet, including corners and several bounces. Verify exact state-time stamps, cursor advancement once, and analytic constant-speed results within an initial 0.1-stud numerical target in the deterministic harness. Input time, sample time and last render time are logged separately. Test frame stalls of 100 and 400 ms on each side; dropped simulation time must be reported and invalidate incompatible requests rather than silently mapping them to another instant.
+- **S-3, bounded rewind:** a ball that just left range can be struck on a compatible history within the age cap. Exercise 0.19/0.20/0.21-second receipt ages and future times just inside/outside the explicitly chosen clock uncertainty. Ancient, future, NaN, infinite, missing and wrong-type timestamps cannot choose a substitute time or Rally. A cosmetically blended point cannot expand the allowed historical interval.
+- **S-4, movement:** walk toward/away/across the ball, then strike during Dash start/middle/brake, and Dash into a wall. Compare validated character state with controlled harness ground truth, not only the server's delayed root. Legitimate motion inside the chosen observation budget is supported; an unexplained 16-stud claim, teleport, excess speed, wall crossing or epoch mismatch cannot create a hit. Uncorroborated motion times out with a reason and bounded storage. Record residual uncertainty and rejection rate; do not declare exact authority over default client-owned movement.
+- **S-5, ordering and acknowledgement:** deliver an old Bounce/Sync/Correct after a local prediction, reject one request while another is pending, and deliver an acknowledgement with an obsolete state snapshot. Only the named request resolves; stale state cannot erase compatible later inputs. Replayed requests have no second effect. New Court/Rally/character clears old dependencies. An old Court request cannot act on the Player's new Court.
+- **S-6, commit barriers:** overlap before/after a neutral ricochet, committed Miss and relaunch. Neutral ricochets permit compatible reconstruction; committed terminal events reject stale input without changing history. In a hand-driven Court harness, two test actors strike one ball: a late request cannot erase the accepted strike of the other. This is a mechanics harness, not implementation of milestone 0.2. Future damage/geometry barriers must block replay before those features ship; no wall damage behavior is claimed here.
+- **S-7, cooldown/security:** send at 0.4-second intervals with alternating 0.18/0.06-second one-way delay. Within the approved jitter budget, arrival compression alone must not reject a legal swing. Sustained 0.3-second input, duplicate ids, backdating, forged revisions, timestamp bursts and malformed spam cannot exceed the 0.4-second sustained server budget or trigger unbounded history work/responses. Legal misses consume action cooldown.
+- **S-8, lifecycle:** repeat at least 100 relaunches/respawns/transfers, leave during pending validation and disconnect during Dash. Check bounded history, pending requests, markers and connections, no duplicate outcomes, and no cross-Court effects.
+
+Use a seeded test trajectory, scripted movement and fixed aim; trigger at known ball distances/times instead of an uncontrolled click macro. Run a short baseline for every profile below, then at least 100 predicted strikes for the profiles that reproduce a failure. Record exact profile settings, measured request ages and observation lag (injected delay is not total latency), client/server FPS, trial counts, acceptance/rejection counts by reason, and p50/p95/max raw/drawn correction and response time.
+
+| Profile | Injected client-to-server / server-to-client minimum delay | Jitter and loss | Client frame rates |
+| --- | --- | --- | --- |
+| Baseline | 0 / 0 ms | none | 30, 60, 120 FPS |
+| Prior reproduction | 60 / 60 ms | none, then 30 ms per direction | 30, 60 FPS |
+| Moderate and near cap | 100 / 100, then 150 / 150 ms | none, then 30 ms per direction | 30, 60 FPS |
+| Asymmetric | 20 / 150, then 150 / 20 ms | none, then 30 ms per direction | 30, 60 FPS |
+| Over budget | 250 / 250 ms | none | 30, 60 FPS |
+| Unstable mobile | 60 / 60 ms | 60 ms jitter; 0.5% loss where supported | 15, 30 FPS plus controlled stalls |
+
+Roblox's [Studio Network Simulator](https://create.roblox.com/docs/studio/testing-modes#network-simulation) supports delay, jitter and loss; check available controls in the installed Studio. Its documented [NetworkSettings loss controls](https://create.roblox.com/docs/reference/engine/classes/NetworkSettings) are capped at 0.5%, so do not label an unsupported setting as a tested profile. Script deterministic delay schedules separately when exact cooldown compression is needed. Do not use the physics Pause button as a ball pause: this game's Heartbeat/RenderStepped scripts continue running. Test solo and two isolated practice clients; shared-ball races use only the hand-driven harness at 0.1. Finish with PC/touch/controller human checks. No production publishing is needed.
+
+Within the approved age/position/epoch budget and away from commit barriers, the deterministic harness must have zero unexplained predicted-hit rejections. Every admitted request resolves once, all rejections are classified, and stale/incompatible traffic mutates no authoritative ball or committed outcome. Beyond the budget, expect explicit refusals and bounded reconciliation. Track correction percentiles rather than promising zero visual error under jitter or unknown opposing input.
 
 ## Open questions
 
