@@ -1,65 +1,25 @@
 # Roadmap
 
-Work through milestones in order, one at a time. The developer moves the **current** marker. Completed learning carries over from the incremental project; implementation in this repository must be verified separately.
+Work through milestones in order, one at a time. The developer moves the **current** marker; do not start a later milestone until the developer approves it. The agent implements each step and the developer reviews the diff. Fun is a human playtest gate.
 
-## Phase 1 — Foundation
+The inherited template's roadmap, which is complete, lives in the upstream `roblox-arena-template` repository at tag `v1.0.0`. It is not this game's checklist. The infrastructure it built is described in [architecture.md](architecture.md) and [session-rules.md](session-rules.md).
 
-- [x] Refresh Luau modules, types, tables and Roblox execution lifecycle (incremental project).
-- [x] Complete native RemoteEvent/RemoteFunction and secure +1 stat exercises (incremental project).
-- [x] Verify new repository, project names, Git remote, Rokit, pesde, Rojo mappings, packages, Studio MCP and agent docs.
-- [x] Establish lightweight service/controller initialization and player lifecycle handling.
+Mechanics and acceptance tests are in [gameplay-rules.md](gameplay-rules.md). Dependencies between milestones may change with developer approval.
 
-## Phase 2 — Immediate-entry sessions
-
-- [x] Define session, match, round and admission vocabulary; document initial rules and acceptance tests.
-- [x] Implement minimal server-owned session creation, join/leave, capacity and cleanup. 
-- [x] Build the lobby island with a Free Battle entry platform and venue; move players between them and route respawns.
-- [x] Add placeholder Free Battle token collection with spawn/respawn and late joining. Consider server-granted temporary stat modifiers (buffs) here if pickups need them; clear them on death, leave and session end.
-- [x] Add server-owned timer, map reset/rotation and safe player transitions; test exit and disconnect.
-
-## Phase 3 — Queue and admission
-
-- [x] Observe Volley Bomb join/queue UX and document the desired interaction and cancellation rules.
-- [x] Implement automatic individual queueing (on join and after every Match), a Leave Queue toggle, an idle check that unqueues inactive players and requeues them on input, eligibility, capacity and duplicate-request protection.
-- [x] Allow Free Battle while queued; validate independent queue and activity state.
-- [x] Run the Mode Vote, reserve participants and Venue, handle the starting countdown and "Game cancelled", pull players out of their activity and transition safely.
-- [x] Support configurable participant requirements, team assignment and subsequently party/group entry; test insufficient players, disconnect and failed reservation.
-
-## Phase 4 — Matches and rounds
-
-- [x] Add finite match lifecycle, countdown ("Game starts in…" in the top strip, synced to server time), active play, results and return flow.
-- [x] Add configurable speed-up checkpoints during a Match, announced in the top strip, that a mode reacts to.
-- [x] Validate a timed/score-based queued contest without rounds.
-- [x] Implement optional rounds/intermissions, reset rules and configurable match/round timers.
-- [x] Implement placeholder solo FFA Arena with elimination, last-standing outcome and spectator/return policy.
-- [x] Add a KO feed in the top right, Counter-Strike style: each KO shows killer and victim, and the entry fades after a few seconds. The server announces each Arena elimination to every client, and a mode credits a killer through `ArenaService.eliminate`. Ported from the developer's earlier Dodgeball project, rebuilt with Fusion.
-- [x] Implement placeholder team Arena with team outcome and multiple rounds; validate tie/timeout precedence and respawn rules.
-- [x] Extract only proven shared behavior into a small mode boundary; verify distinct mechanics reuse orchestration.
-
-## Phase 5 — Reusable UI and data
-
-- [x] Integrate Replica for suitable session, queue and match state; keep server authority.
-- [x] Implement minimal Fusion queue status, join/leave controls, countdown and timer; add temporary debug feedback earlier as needed.
-- [x] Implement reusable scoreboard, results and round indicators; verify mobile usability.**← current**
-- [x] Integrate ProfileStore for minimal persistent player data (Stats, Coins, Titles, Login Days, owned and equipped Cosmetics); keep live session state separate.
-- [x] Implement a placeholder Lobby UI to equip Cosmetics in the five slots, open a Gacha and a Free Spin, and equip Titles.
-- [x] Build a physical Free Spin wheel in the Lobby area, replacing the Store window's Free Spin: one segment per prize showing its chance, a countdown above it until the next spin, and a prompt to spin while the player has spins. The server picks the prize, and the wheel animates to land on it.
-- [x] Build physical Gacha stations in the Lobby area, replacing the Store window's Gacha: one station per Gacha (Pack) with a board of its items and their chances, the price, and a prompt to buy. Support more than one Gacha config, each drawing only from its own items.
-- [x] Build physical Leaderboards in the Lobby area (boards in the world, not a HUD window) for Solo Wins, Team Wins, Win Streak and KOs, each toggling between All-Time and Weekly. Ranks this server's Players only; the next step makes them cross-server.
-- [x] Implement cross-server Leaderboards with Seasons, and grant tiered Title Prizes per Stat (ranks 1, 2, 3, 4 to 10, 11 to 100) at the weekly reset, plus Login Days milestone Titles.
-
-## Phase 6 — Template validation and release
-
-- [x] Test Free Battle while queued, solo Arena, team Arena and timer-only/multi-round configurations with multiple clients. (A-15, the round-timer draw, is untested: no mode configures `RoundSeconds` yet.)
-- [x] Test multiple isolated sessions/Venues and queues, duplicate requests, stale actions, map resets, disconnects, cancellation, repeated matches and cleanup.
-- [x] Verify Free Battle never grants Wins and no session can affect another's state.
-- [x] Document configuration, mode integration, supported combinations and how to create a standalone game repository (see `docs/template-guide.md`).
-- [ ] Tag and release reusable arena template v1.0 after validation.
-
-## Current milestone notes
-
-This repository is independent of the incremental project. Verify copied configuration and remove stale incremental/rocket-specific assumptions in this repository only. The agent implements each step and the developer reviews the diff; there are no guided exercises. Use placeholders, small changes and multiplayer test steps. Do not implement later milestones until the current one passes.
+- [ ] **0.0 — Repository setup ← current.** Create the independent project, verify tooling and the inherited baseline, seed the docs, identify the existing mode and Venue contracts, and plan the Studio-only prototype entry. Stop for developer review before any gameplay.
+  - [x] Identity, Rojo and pesde configuration renamed; toolchain and baseline checks run.
+  - [x] Documentation and glossary adapted; conflicts with the inherited implementation recorded in [architecture.md](architecture.md).
+  - [ ] Developer review, and the decisions listed in the setup report.
+  - [x] New Roblox experience and place created; its ids are in the README and `servePlaceIds` in `default.project.json` limits Rojo to it.
+- [ ] **0.1 — Solo Rally.** Graybox return-wall court; one fixed-height ball; reliable ricochets; bat area strike with a directional return; cooldown dash; quick reset; basic feedback; PC and touch controls. No lives or panels, parry, queue integration or polished animation. Acceptance tests R-1 to R-10 in [gameplay-rules.md](gameplay-rules.md).
+- [ ] **0.2 — Classic Defense 1v1.** Opposite territories, wall lives, self-damage and elimination; local test match flow.
+- [ ] **0.3 — Breakthrough 1v1.** Three panels, exposed Danger Zone, destruction and elimination rules.
+- [ ] **0.4 — FFA.** Four-player validation, then three-player fairness and layout; survivors keep state and eliminated walls become neutral.
+- [ ] **0.5 — Experimental mechanics.** Evaluate parry, empowered strike, ball speed changes and mobile aiming.
+- [ ] **0.6 — Scaling.** Validate 5 to 8 Participants and alternate geometry; tune pacing and readability.
+- [ ] **0.7 — Arena integration.** Register the real modes, queue and Rewards; practice while queued; Free Battle design; disconnect and requeue; repeated and isolated Sessions.
+- [ ] **0.8+ — Presentation and playtesting.** Custom R15 animations, bat and ball assets, Cosmetic presentation, onboarding and commercial validation.
 
 ## Deferred
 
-Rocket deflection, projectile simulation and destructible territory belong to a future commercial game derived from the template. Also defer ranked/cross-server matchmaking, elaborate parties beyond validated requirements, complex assets, cosmetic content and shops, monetization, analytics, automated publishing and shared-package extraction until justified. No incremental training, evolution or rebirth systems in this template.
+Parry, multiple balls, team modes, ranking, final assets, polished animation, shop content and monetization changes, cross-server matchmaking, parties beyond validated requirements, analytics, automated publishing and shared-package extraction, until justified.

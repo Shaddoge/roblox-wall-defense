@@ -1,7 +1,7 @@
-name = "shad/roblox_arena_template"
+name = "shad/roblox_wall_defense"
 version = "0.1.0"
 authors = ["Shad"]
-repository = "https://github.com/Shaddoge/roblox-arena-template"
+repository = "https://github.com/Shaddoge/roblox-wall-defense"
 license = "MIT"
 
 [target]

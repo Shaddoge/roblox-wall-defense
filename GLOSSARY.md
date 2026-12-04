@@ -1,6 +1,6 @@
-# Arena Template
+# Wall Defense
 
-A reusable foundation for arena and competitive arcade games: players gather in a shared Lobby, drop into continuous Free Battle, and queue for competitive Arena Matches, moving between them without losing their place in the Queue.
+A competitive, mobile-first arcade arena sport: Players strike a shared ricocheting Ball and break each other's Walls. It runs on an inherited foundation where Players gather in a shared Lobby, drop into continuous Free Battle, and queue for competitive Arena Matches, moving between them without losing their place in the Queue. Wall Defense terms are under Wall Defense below; the rest is the inherited vocabulary.
 
 ## Language
 
@@ -102,6 +102,60 @@ _Avoid_: Hub, spawn
 A spot in the Lobby that admits a Player to Free Battle when they step on it.
 _Avoid_: Pad, portal
 
+### Wall Defense
+
+**Court**:
+The playing field of one Session inside a Venue: its walls, each Participant's Territory, the Ball spawn and the reset boundary. Each Court has its own Ball.
+_Avoid_: Arena (for the space), map, pitch
+
+**Territory**:
+The defended area of one Participant on a Court, holding their Wall and their spawn.
+_Avoid_: Zone, base, goal
+
+**Wall**:
+A Participant's defense on their Territory. Damage to it, not to the character, eliminates its owner.
+_Avoid_: Base, goal, tower
+
+**Lives**:
+In Classic Defense, a Wall's remaining hits. Each distinct Ball hit removes one, and zero eliminates the owner.
+_Avoid_: Health, HP
+
+**Panel**:
+In Breakthrough, one of a Participant's three destructible pieces of Wall.
+_Avoid_: Brick, tile
+
+**Danger Zone**:
+In Breakthrough, the space behind a Participant's Panels. The Ball entering it once exposed eliminates the owner.
+_Avoid_: Goal, kill zone
+
+**Ball**:
+The single non-homing projectile on a Court, moving at a constant height and ricocheting off Walls. It never damages a character.
+_Avoid_: Projectile (reserve for the Projectile Skin Slot), puck
+
+**Strike**:
+A Player's request to hit the Ball with their bat. The server decides if it lands and sends the Ball in the aimed direction.
+_Avoid_: Swing (for the effect only), hit (alone)
+
+**Dash**:
+A cooldown-based directional burst of movement used to intercept the Ball.
+_Avoid_: Roll, teleport
+
+**Rally**:
+One unbroken exchange of the Ball between a Court's resets.
+_Avoid_: Round (a Round is a Match subdivision, and Wall Defense Matches have none)
+
+**Classic Defense**:
+The Arena Mode where each Wall has Lives.
+_Avoid_: Normal, standard
+
+**Breakthrough**:
+The Arena Mode where each Participant has three Panels and a Danger Zone.
+_Avoid_: Panel mode
+
+**Solo Practice**:
+A development-only Session where one Player plays the Ball mechanics alone on a Court with a passive return Wall. It is not a Match and grants no Rewards, Stats or Points.
+_Avoid_: Free Battle, solo Match, bot match
+
 ### Results
 
 **Outcome**:
@@ -167,7 +221,7 @@ A Cosmetic's tier, which sets its Gacha odds and the Coins refunded when a Playe
 _Avoid_: Grade, quality
 
 **Free Spin**:
-A Lobby spin that grants a Prize. Players earn one for every 15 minutes spent in the server, and unused spins are kept up to a limit.
+A Lobby spin that grants a Prize. Players earn one for every 20 minutes spent in the server by default, and unused spins are kept up to a limit.
 _Avoid_: Daily spin, wheel
 
 **Title**:

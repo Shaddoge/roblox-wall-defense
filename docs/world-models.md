@@ -42,6 +42,21 @@ Everything else in the Model is free decoration. The layout is drawn as shares o
 
 To add a board, copy one of the `src/world/LeaderboardBoard*.model.json` files, give it a new position, and set `LeaderboardStat`. To try scrolling without a full server, run `game.ServerScriptService.DebugFillLeaderboard:Fire(25)` from the command bar during a Studio playtest; boards then rank that many made-up Players. `Fire(0)` removes them. Studio playtests keep scores in memory, never in the real store; `game.ServerScriptService.DebugSettleWeek:Fire()` ends the current week at once and grants the weekly Title Prizes from it.
 
+## Venue
+
+Tag: `Venue`, with a string attribute `VenueId` of `FreeBattle` or `Arena`. Verified in `FreeBattleService` and `ArenaService`.
+
+| Part | Contract |
+| --- | --- |
+| `VenueSpawn` (tag on a BasePart) | A spawn marker anywhere under the Venue. The character is moved 3 studs above the part's `CFrame`, so the part's rotation sets which way the character faces. |
+| `TokenArea` (tag on a BasePart, Arena only) | The area the Score rules scatter tokens in. Optional; no Wall Defense mode uses it. |
+
+Free Battle treats every Venue with `VenueId = "FreeBattle"` as a map and rotates them in name order. Arena uses the first Venue found with `VenueId = "Arena"`, takes all its `VenueSpawn` parts in no guaranteed order, and gives them out in the order Participants arrive. The current Arena Venue is a round placeholder island with eight spawns and no walls. There is no territory, wall or ball contract yet.
+
+## Wall Defense Court (planned)
+
+Not a contract yet. Milestone 0.1 builds the first placeholder Court and records here what the code actually finds: the tags, child names, spawn-to-Territory mapping, Ball spawn, return Wall, reset boundary and the attributes holding tunable values. Keep it inside the Venue convention above, so it does not need a second way of finding spawns.
+
 ## Replacing a placeholder with a Blender model
 
 1. **Model in Blender** at a consistent scale. A Roblox character is about 5 studs tall; import a character-sized reference once, note the scale the importer needs, and keep it for every prop. Keep each part that moves or that code names (Base, Disc, Pointer) as its own object, so it becomes its own MeshPart. Put each object's origin where it should pivot; the Disc's origin must be its center. Apply rotation and scale (Ctrl+A) before exporting.

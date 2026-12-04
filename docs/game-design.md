@@ -1,15 +1,58 @@
 # Game Design
 
-## Project goal
+Wall Defense is the working title (not final branding). This file holds the vision, the modes and the lobby and HUD design. Mechanics, tunable values and acceptance tests for the ball, strike, dash and walls are in [gameplay-rules.md](gameplay-rules.md); do not restate them here. Terms are defined in [GLOSSARY.md](../GLOSSARY.md).
 
-Build a reusable arena game template for mobile-friendly, asset-light competitive arcade games. The template provides a lobby, Free Battle, queued Arena matches, session management, maps, teams, optional rounds, results and shared UI. Validate these systems with placeholder mechanics before choosing a commercial game. Retain the incremental template in its own repository.
+Items are marked **Confirmed** (a design decision), **Proposed** (a starting value or idea to test) or **Deferred** (not for the current milestones). Nothing under Wall Defense gameplay is implemented yet.
+
+## Vision
+
+A competitive, mobile-first, third-person arcade arena sport. Players strike a shared ricocheting ball with a bat, protect their own wall, and eliminate opponents by breaking their defenses. It is not a co-op, wave, tower-defense or NPC game: opponents are other Players. Matches are short and replayable, with fast requeueing; skill comes from angles, positioning and interception. Monetization is cosmetic only and grants no gameplay advantage. Use original branding and assets.
 
 ## Reference experiences
 
-- Volley Bomb: reference for the lobby, automatic queueing and playable Free Battle while queued. Observe the exact UX before reproducing its useful patterns.
-- Slap Battles: reference for immediate-entry FFA.
-- The developer's earlier dodgeball game: Free Battle with timed maps and Arena with last-player-standing rules.
-- TF2 community Dodgeball, Rocket League Dropshot and Blade Ball: future gameplay references, not requirements for the base template. Use original branding, assets and rules.
+- Volley Bomb: accessibility, pacing and the queue experience, including Free Battle while queued.
+- Omega Strikers: strikes, movement and the experimental core control.
+- Rocket League Dropshot: destructible defenses.
+- Glaive Wars: ricochets.
+- Death Ball: impact feedback and competitive deflection.
+- Slap Battles: immediate-entry FFA.
+
+These are references for feel, not requirements.
+
+## Wall Defense gameplay
+
+### Players and outcome
+
+**Confirmed:** competitive free-for-all, each Player on their own Team (`TeamSize = 1`), using the inherited LastStanding outcome. The wall is the objective, but the Player is the eliminated Participant. The ball never damages a character.
+
+**Proposed:** public Arena queues of 2 to 4 Players (`MinPlayers = 2`, `MaxPlayers = 4`) for both modes below. Validate duels and four-player FFA first, then three-player admission, before enabling public 2 to 4 queues. **Deferred:** 5 to 8 Players, odd counts beyond three, and team modes.
+
+### Match shape
+
+**Confirmed:** one continuous Match with no Rounds and no intermissions. When someone is eliminated, survivors keep their wall damage and state. Eliminated Players' territories close with neutral reflecting walls. **Proposed:** the inherited LastStanding timeout stays, so several survivors at the longest length draw; wall health as a tiebreaker is an experiment. Exact duration is unverified and must be tuned toward Volley Bomb-like short Matches. The inherited speed-up checkpoints may be reused later for ball speed.
+
+### Arena modes
+
+- **Classic Defense (Confirmed):** a wall has lives, and each distinct ball hit removes one. Zero lives eliminates its owner. The ball reflects off the wall. Three lives is a **Proposed** starting value.
+- **Breakthrough (Confirmed):** each Player has exactly three destructible wall panels and a Danger Zone behind them. **Proposed:** one hit destroys a panel, the breaking hit still reflects, and a later ball entering the exposed Danger Zone eliminates the owner. No repair at first.
+
+Both modes are **Deferred** to milestones 0.2 and 0.3, and are registered as Arena Modes only at 0.7.
+
+### Solo Practice
+
+A development-only, Studio-only way to play the mechanics alone, with the same ball, strike and dash as competitive modes. It bypasses the Lobby and matchmaking, is not a competitive Match, and grants no Rewards, Stats or Points. How it is exposed to real Players, including while queued, is **Deferred**.
+
+### Rewards
+
+**Confirmed:** keep the inherited Wins, Coins, Stats, Titles, KO feed and anti-farming rules, with no per-wave rewards and no new economy tuning initially. **Proposed:** KO credit goes to the last eligible opposing Player to strike the ball, if still in the Match; a self-hit or an unowned ball credits nobody, and self-damage earns no KO. Assist rules and edge cases are decided at Arena integration. Free Battle keeps the template's Points-only policy; its gameplay is **Deferred**.
+
+### Cosmetics
+
+The five Cosmetic Slots stay. Bats map to Equipment Skin and balls to Projectile Skin, with trails, KO effects and win effects in their own Slots, later.
+
+## Inherited platform
+
+The sections from Session formats to HUD layout describe the Lobby, Free Battle, queue and Arena infrastructure inherited from the template. They are implemented and validated, and apply to Wall Defense unless a Wall Defense section above says otherwise.
 
 ## Session formats
 
@@ -58,15 +101,17 @@ The lobby holds the Free Battle entry platform and the following, all reachable 
 - **Lobby area, Gacha stations:** one station per Gacha (Pack). Walking near one pops up a panel above it: the Pack's name, a grid of tiles with each item's preview image, name and chance per draw, tinted and outlined in its Rarity's color and sorted most likely first, then the price. A grid with more than three rows scrolls by drag or mouse wheel. It shows while the player's character is within about 20 studs, wherever the camera is, and hides when they walk away. Until a Cosmetic has an image, its tile shows its initials. The template has a Starter Pack drawing from every item and one Pack per Slot. Close up, a prompt offers to buy, or says how many Coins it costs when the player can't afford it. Buying shows "Opening..." for a moment, then names what was won or the Coins refunded for a duplicate, and the Coins counter changes only then. Like the wheel, the panel and the reveal are personal to each player.
 - Bottom corners stay empty on touch devices, where the thumbstick and jump button sit.
 
-## Placeholder validation modes
+## Inherited placeholder modes
+
+These shipped with the template as test fixtures. They stay as working infrastructure until milestone 0.7 replaces them with Classic Defense and Breakthrough; the Wall Defense modes above override their round, team and speed-up behavior.
 
 - Free Battle: a casual Arena without rounds on a timed map, join/leave anytime, respawn and rotate maps. A game's mechanic decides how Participants fight, as in Arena.
 - Solo Arena: individual queue entry and FFA last-player-standing, like Volley Bomb: the last Player or Team remaining wins. A death eliminates the Participant, who returns to the Lobby, and each elimination resets the survivors for a new round. The template provides the elimination boundary (`ArenaService.eliminate`) and each game's mechanic decides who gets eliminated, such as a hot-potato ball, so the template ships no knockout mechanic of its own. The Score end condition supports a timer/score-based contest without rounds, but the template ships no mode that uses it.
 - Team Arena: queued entry, configurable team sizes, and the last Team with a living member wins, using the same elimination boundary; validate multiple rounds and intermissions.
 - Speed-up checkpoints: an Arena Match can define checkpoints at set times. At each one, the mode speeds up (for example a faster ball) so Matches can't drag on, and the top strip announces it.
 
-These are inexpensive test fixtures rather than commercial game concepts. Reuse the same orchestration and shared UI; keep collection/elimination rules in mode-specific modules.
+Reuse the same orchestration and shared UI; keep ball, wall and strike rules in Wall Defense modules, never in the shared orchestration.
 
 ## Scope
 
-Use basic Roblox parts, default avatars and minimal Fusion UI. Prioritize readable timers, queue status, mobile-friendly interaction, clear transitions and reliable cleanup. Start with one same-server queue and Venue before expanding to multiple sessions and queues. No rocket simulation, destructive-floor mechanics, elaborate assets or game-specific progression in the template milestones. See `docs/roadmap.md`, and `docs/session-rules.md` for detailed rules and acceptance tests.
+Use basic Roblox parts, default R15 avatars and minimal Fusion UI until the presentation milestone. Prioritize readable feedback, mobile-friendly controls, clear transitions and reliable cleanup. Start with one same-server queue and Venue before expanding to multiple sessions and queues. Out of scope for now: parry, multiple balls, team modes, ranking, final assets, polished animation, shop content and monetization changes. See [roadmap.md](roadmap.md), and [session-rules.md](session-rules.md) for admission and Reward rules.

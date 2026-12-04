@@ -18,7 +18,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
-local GAME_TITLE = "Arena Template"
+local GAME_TITLE = "Wall Defense"
 -- Long enough that a fast load reads as a deliberate screen, not a flicker
 local MINIMUM_SECONDS = 1
 local SLOW_LOAD_SECONDS = 10

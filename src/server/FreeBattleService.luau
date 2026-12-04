@@ -340,7 +340,7 @@ function Module.start()
 	freeBattle.ParticipantRemoved:Connect(onParticipantRemoved)
 	session = freeBattle
 
-	mapCycleTimer =CycleTimer.new(MAP_CYCLE_SECONDS, onMapCycleExpired)
+	mapCycleTimer = CycleTimer.new(MAP_CYCLE_SECONDS, onMapCycleExpired)
 
 	for _, platform in CollectionService:GetTagged("EntryPlatform") do
 		if platform:IsA("BasePart") and platform:GetAttribute("Target") == ENTRY_TARGET then

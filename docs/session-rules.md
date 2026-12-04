@@ -2,6 +2,18 @@
 
 Initial rules for admission, Sessions and player state, plus acceptance tests for the Phase 2 milestones. Terms are defined in [GLOSSARY.md](../GLOSSARY.md). These rules are a starting point: placeholder modes will confirm or change them, and this file is updated when they do.
 
+## Wall Defense exceptions (planned, not implemented)
+
+The rules below are the inherited, working rules and still describe the code. Wall Defense will differ in these ways, each applied only in the milestone named. Until then, the rules below are what the code does.
+
+- **Solo Practice (0.1):** a Studio-only Session outside Arena. It is not a Match and has no Queue State of its own: the Player is kept out of the Queue while practicing. It grants no Rewards, Stats, Coins or Points. Leaving or disconnecting ends it and frees everything it owns, as for any Session.
+- **No Rounds (0.7):** Wall Defense Arena Modes omit `Rounds`, so rules 16 and 17's round and intermission behavior does not apply. Survivors keep their state when someone is eliminated.
+- **No speed-ups on movement (0.7):** Wall Defense Arena Modes set no `SpeedUpSeconds`, so Participants never run faster.
+- **Players per Match (0.7):** 2 to 4 Participants, `TeamSize = 1`, instead of the placeholder Solo's 2 to 8.
+- **Elimination (0.7):** the wall, not the character, is what fails. A wall failure calls `ArenaService.eliminate`, and the rest of the elimination rules (leave at once, requeue, KO feed, KO credit only for a living, different killer) are unchanged.
+- **Outcome:** LastStanding, unchanged. At the longest length with several survivors the Match is a Draw, unless a wall-health tiebreak is adopted after playtesting.
+- **Free Battle:** its rules and the Points-only policy are unchanged. Its Wall Defense gameplay is not designed yet.
+
 ## World layout
 
 Everything happens in one server and one shared world:

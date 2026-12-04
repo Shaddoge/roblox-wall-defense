@@ -1,5 +1,7 @@
 # Template guide
 
+Inherited from `roblox-arena-template` v1.0.0 and kept as the reference for the configuration modules, Arena Mode integration, supported combinations and world setup. The "Standalone game repository" section at the end describes how this repository was started and is complete. Wall Defense specifics, and where they differ, are in [gameplay-rules.md](gameplay-rules.md) and [architecture.md](architecture.md).
+
 How to configure the template, plug a game mechanic into it, which combinations are validated, and how to start a standalone game repository from it. Terms are defined in [GLOSSARY.md](../GLOSSARY.md), rules in [session-rules.md](session-rules.md) and structure in [architecture.md](architecture.md).
 
 ## Configuration
