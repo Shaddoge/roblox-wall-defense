@@ -21,6 +21,11 @@ local PlayerAttributes = require(ReplicatedStorage.Shared.PlayerAttributes)
 local WallDefenseConfig = require(ReplicatedStorage.Shared.WallDefenseConfig)
 local CourtAim = require(script.Parent.CourtAim)
 local DashButton = require(script.Parent.DashButton)
+local DashController = require(script.Parent.DashController)
+
+-- Where a dash with no move input goes: toward the pointer, or along the camera
+-- for devices that have no pointer
+type AimSource = "Pointer" | "Camera"
 
 type TouchStart = {
 	Position: Vector3,
@@ -77,6 +82,13 @@ local function sendStrike(direction: Vector3?)
 	Module.StrikeSent:Fire(direction, clickTime)
 end
 
+-- With shift lock the mouse is pinned to the middle of the screen and the
+-- avatar turns to face the camera, so aim where the avatar faces instead of
+-- wherever the pointer reads
+local function isShiftLocked(): boolean
+	return UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter
+end
+
 local function strikeAtScreenPoint(position: Vector3)
 	local camera = workspace.CurrentCamera
 	local root = getAliveCharacterParts()
@@ -84,6 +96,10 @@ local function strikeAtScreenPoint(position: Vector3)
 		return
 	end
 
+	if isShiftLocked() then
+		sendStrike(CourtAim.flatten(root.CFrame.LookVector))
+		return
+	end
 	local ray = camera:ScreenPointToRay(position.X, position.Y)
 	sendStrike(CourtAim.fromRay(ray, root.Position))
 end
@@ -118,20 +134,48 @@ local function showDashRecharge()
 	end)
 end
 
-local function dash()
+-- The horizontal direction the Player is aiming, which is also where a strike would go
+local function getAimDirection(root: BasePart, aimSource: AimSource): Vector3?
+	local camera = workspace.CurrentCamera
+	if camera == nil then
+		return nil
+	end
+
+	if aimSource == "Pointer" then
+		if isShiftLocked() then
+			return CourtAim.flatten(root.CFrame.LookVector)
+		end
+		local pointer = UserInputService:GetMouseLocation()
+		return CourtAim.fromRay(camera:ViewportPointToRay(pointer.X, pointer.Y), root.Position)
+	end
+	return CourtAim.flatten(camera.CFrame.LookVector)
+end
+
+--[[
+	The dash starts on this client at once and the server is only told, so the
+	cooldown and the request go together and a dash that cannot start costs
+	nothing. The direction is the move input (MoveDirection is already relative
+	to the camera on every device), else the aim, else the way the avatar faces.
+]]
+local function dash(aimSource: AimSource)
 	local remote = requestDash
 	local root, humanoid = getAliveCharacterParts()
-	if remote == nil or root == nil or humanoid == nil or not isInCourt() then
+	if remote == nil or root == nil or humanoid == nil or not isInCourt() or DashController.isActive() then
 		return
 	end
 
-	-- Along the move input, or the way the avatar faces when standing still
-	local direction = CourtAim.flatten(humanoid.MoveDirection) or CourtAim.flatten(root.CFrame.LookVector)
+	local direction = CourtAim.flatten(humanoid.MoveDirection)
+		or getAimDirection(root, aimSource)
+		or CourtAim.flatten(root.CFrame.LookVector)
 	if direction == nil or not dashCooldown:TryUse() then
 		return
 	end
 
-	remote:FireServer(direction)
+	local requestId = DashController.begin(direction)
+	if requestId == nil then
+		return
+	end
+	remote:FireServer(requestId, direction)
 	showDashRecharge()
 end
 
@@ -145,8 +189,10 @@ local function onInputBegan(input: InputObject, gameProcessed: boolean)
 		strikeAtScreenPoint(input.Position)
 	elseif input.UserInputType == Enum.UserInputType.Touch then
 		touchStarts[input] = { Position = input.Position, Time = os.clock() }
-	elseif input.KeyCode == Enum.KeyCode.E or input.KeyCode == Enum.KeyCode.ButtonR1 then
-		dash()
+	elseif input.KeyCode == Enum.KeyCode.E then
+		dash("Pointer")
+	elseif input.KeyCode == Enum.KeyCode.ButtonR1 then
+		dash("Camera")
 	elseif input.KeyCode == Enum.KeyCode.ButtonR2 then
 		strikeAlongCamera()
 	end
@@ -195,7 +241,9 @@ local function setUpAsync()
 		IsVisible = scope:Computed(function(use)
 			return use(isInCourtValue) and use(isTouchValue)
 		end),
-		OnActivated = dash,
+		OnActivated = function()
+			dash("Camera")
+		end,
 	})
 	dashButton.setProgress(1)
 

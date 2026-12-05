@@ -201,6 +201,17 @@ function Module.ToCourtDirection(self: Court, worldDirection: Vector3): Vector2
 	return Vector2.new(direction.X, direction.Z)
 end
 
+-- Whether a world position lies inside the walls' inner faces, widened by
+-- marginStuds on every side. Height is not checked.
+function Module.ContainsPosition(self: Court, worldPosition: Vector3, marginStuds: number): boolean
+	local position = self:ToCourtPosition(worldPosition)
+	local bounds = self._Bounds
+	return position.X >= bounds.MinX - marginStuds
+		and position.X <= bounds.MaxX + marginStuds
+		and position.Y >= bounds.FarZ - marginStuds
+		and position.Y <= bounds.NearZ + marginStuds
+end
+
 --[[
 	Sends the ball along the aim (any length above zero, in Court space) if it
 	is in play and within the strike radius of the Player's Court position.

@@ -2,6 +2,38 @@
 
 Newest entry first. Each entry records what was observed, what changed because of it, and the next test. Fun is judged by the developer; record the verdict in their words, not as a claim.
 
+## 2026-12-05: Directional dash, step 2 (validation and corrections)
+
+**Built:** `RequestId` on `RequestDash`, `DashResolved` answers, a bounded server cooldown schedule, and `MovementGuard` (movement budget, Court containment, corrections). See [architecture.md](architecture.md#step-2-as-built).
+
+**Observed (Studio solo playtest through the MCP, scripted client calls plus real keys; no human feel check):**
+
+- **Legal play, Studio's default network (about 50 ms each way):** six scripted dashes at the cooldown in six directions plus two from the E key: all accepted, no answers, no corrections.
+- **Legal play, poor profile (150 ms + 100 ms jitter each way, 0.5 percent loss):** walking in circles for 12.3 s with eight dashes at 1.52 s spacing (253 studs in all): no rejection, no correction. Death and respawn: no correction; the next dash was accepted.
+- **Dash never sent (modified client):** first version not corrected at all, because walking refill paid the overdraft back during the grace time. Fixed so only a dash pays it back, with the reserve lowered to 0.25 s and the tolerance to 0.1. Then corrected, but only to 8.5 studs from the start (it returned to the last sample within budget); fixed to return to where the reserve was last full: 0.78 studs from the start.
+- **Dash 0.35 s after another (cooldown):** `Rejected` arrived 0.28 s later at the default network, the dash was stopped, and the movement it had made was corrected (1.1 studs from its start), answered with `Corrected`.
+- **Replayed `RequestId`:** dropped with no answer. **Teleport 60 studs through a wall:** put back (`OutOfBounds`), 0.00 studs off.
+
+**Not checked:** how a correction looks and feels; touch and controller; two clients; a real mobile connection; a long stall while walking; the dash while the ball is in play.
+
+**Next test:** human playtest of dashing and walking on a poor connection, watching the Output for `MovementGuard: put ... back` warnings, which would be false corrections.
+
+## 2026-12-05: Directional dash, step 1 (client-predicted movement)
+
+**Built:** client-run dash from a shared curve, replacing the server-created constant-speed dash (see [architecture.md](architecture.md#directional-dash-and-active-strike-window-approved-plan-2026-12-05)). Starting values: 0.3 s, peak 100, exponent 1.5 (12 studs ideal), walk handoff from 0.5, cooldown 1.5.
+
+**Observed (Studio solo playtest through the MCP, one client at about 60 fps, scripted starts plus the real E and D keys; no human feel check):**
+
+- **Distance:** 12.00 studs in all six directions tested, diagonals included, with a first version that summed commanded speeds reaching only 10.4. With simulated slow frames (up to about 0.1 s) the distance stayed 12.0 to 12.2, and the dash ran 0.33 to 0.44 s.
+- **Hand-off to walking:** with D or W held, the ground speed fell from about 96 to 16 and stayed at 16 with no dip below walking speed. With no input it eased to 0.
+- **Walls:** into each wall, the corner and diagonally, over 3 runs each: the character stayed in bounds (root overlap with the wall face up to 0.46 stud, pushed out), rose at most 0.07 stud and stayed in the Running state. Two earlier versions failed this: unlimited force threw the character up to 6.7 studs into the air at walls (fixed by the mass-scaled force limit), and the Humanoid fell down (`FallingDown`, fixed by disabling it in a Court).
+- **Input:** the E key with no move input went toward the pointer, and with D held went along the move input (and into the wall, as expected). The server created no `LinearVelocity`.
+- **Cleanup:** the real dash's constraint was gone 50 ms after death, and after `InCourt` was cleared mid-dash.
+
+**Not checked:** how it feels (the developer's playtest); touch and controller (the touch button and RB fall back to the camera direction, untested); a real or simulated network (the server does not yet look at the dash); server-side cooldown and `RequestDash` behavior under latency; the dash while the ball is in play; whether 12 studs is the right distance.
+
+**Next test:** play movement, dash responsiveness, distance, walls and the return to walking, and say what to change in the curve, distance and hand-off.
+
 ## 2026-12-05: 4G trace, a hit the client did not predict
 
 **Developer feedback:** the speed boost is "okay for now".

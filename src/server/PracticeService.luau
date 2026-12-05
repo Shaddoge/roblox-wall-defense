@@ -24,6 +24,7 @@ local PlayerAttributes = require(ReplicatedStorage.Shared.PlayerAttributes)
 local WallDefenseConfig = require(ReplicatedStorage.Shared.WallDefenseConfig)
 local Court = require(script.Parent.Court)
 local CourtRegistry = require(script.Parent.CourtRegistry)
+local MovementGuard = require(script.Parent.MovementGuard)
 local PlayerService = require(script.Parent.PlayerService)
 local QueueService = require(script.Parent.QueueService)
 local Session = require(script.Parent.Session)
@@ -83,6 +84,7 @@ local function placeCharacterAsync(player: Player, practice: Practice)
 
 	practice.Court:PrepareCharacter(character)
 	character:PivotTo(practice.Court:GetPlayerSpawn() + Vector3.new(0, SPAWN_HEIGHT, 0))
+	MovementGuard.rebase(player)
 end
 
 local function endPractice(player: Player)

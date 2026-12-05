@@ -137,8 +137,12 @@ A Player's request to hit the Ball with their bat. The server decides if it land
 _Avoid_: Swing (for the effect only), hit (alone)
 
 **Dash**:
-A cooldown-based directional burst of movement used to intercept the Ball.
+A cooldown-based directional burst of movement used to intercept the Ball. It moves the Player and never strikes by itself.
 _Avoid_: Roll, teleport
+
+**Correction**:
+The server putting a Player's character back after it moved further than walking and its accepted Dashes allow, or left its Court. Not the ball's Correct message, which undoes a refused Strike.
+_Avoid_: Rubber-band, rollback
 
 **Rally**:
 One unbroken exchange of the Ball between a Court's resets.

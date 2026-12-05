@@ -44,11 +44,50 @@ export type WallDefenseConfig = {
 		ServerCooldownSlackSeconds: number,
 	},
 	Dash: {
-		-- Along the requested direction, if nothing blocks it
-		Distance: number,
-		-- The dash lasts Distance / Speed seconds
-		Speed: number,
+		-- The whole dash, from the first push to handing back to walking
+		DurationSeconds: number,
+		-- Speed at the start; it falls to zero by the end (see DashMotion)
+		PeakSpeed: number,
+		-- Shape of the fall: 1 is linear, higher drops faster at the start and
+		-- tails off longer. The ideal distance is
+		-- PeakSpeed * DurationSeconds / (CurveExponent + 1).
+		CurveExponent: number,
+		-- Share of the duration at which held move input starts blending in, so
+		-- the dash ends at walking speed instead of stopping first
+		WalkHandoffStart: number,
+		-- Most acceleration the push may apply, in studs per second squared. The
+		-- force limit is this times the character's mass. Unlimited force pushing
+		-- into a wall threw the character several studs into the air; 4000
+		-- reaches peak speed in about 25 ms without that.
+		MaxAcceleration: number,
 		CooldownSeconds: number,
+		-- Taken off the cooldown the server enforces for one dash, so network
+		-- jitter cannot refuse a legal dash. It never adds up over several
+		-- dashes: on average the server still allows one per CooldownSeconds.
+		ServerCooldownSlackSeconds: number,
+	},
+	-- How the server checks where a client moves its own character in a Court
+	-- (see MovementGuard). Movement beyond these limits is corrected.
+	Movement: {
+		-- Share over the Humanoid's WalkSpeed, and over a dash's distance, that
+		-- the server allows, for rounding and uneven replication
+		SpeedTolerance: number,
+		-- Walking distance kept in reserve, in seconds of walking. Absorbs
+		-- positions that arrive in a burst after a network stall, so it is also
+		-- the furthest a client can jump at once without being corrected. The
+		-- reserve plus walking for one dash's duration must stay below a dash's
+		-- distance, or a dash the server refused goes uncorrected (MovementGuard
+		-- warns at load).
+		BurstSeconds: number,
+		-- How long the server waits for a dash request whose movement arrived
+		-- first, and how long a dash's distance stays usable after the dash
+		-- ends, since its movement can also arrive after the request
+		ReplicationGraceSeconds: number,
+		-- After the server moves a character, how long it ignores positions the
+		-- client sent before it saw the move
+		SettleSeconds: number,
+		-- How far past the walls' inner faces the character's root may be
+		BoundsMarginStuds: number,
 	},
 	Simulation: {
 		-- Fixed step of the server's ball simulation
@@ -87,9 +126,20 @@ local Module: WallDefenseConfig = {
 		ServerCooldownSlackSeconds = 0.1,
 	},
 	Dash = {
-		Distance = 16,
-		Speed = 80,
+		DurationSeconds = 0.3,
+		PeakSpeed = 100,
+		CurveExponent = 1.5,
+		WalkHandoffStart = 0.5,
+		MaxAcceleration = 4000,
 		CooldownSeconds = 1.5,
+		ServerCooldownSlackSeconds = 0.1,
+	},
+	Movement = {
+		SpeedTolerance = 0.1,
+		BurstSeconds = 0.25,
+		ReplicationGraceSeconds = 0.5,
+		SettleSeconds = 1,
+		BoundsMarginStuds = 2,
 	},
 	Simulation = {
 		StepSeconds = 1 / 60,
@@ -137,9 +187,25 @@ requirePositive(Module.Strike.ServerCooldownSlackSeconds, "Strike ServerCooldown
 if Module.Strike.ServerCooldownSlackSeconds >= Module.Strike.CooldownSeconds then
 	error("Wall Defense Strike ServerCooldownSlackSeconds must be less than CooldownSeconds")
 end
-requirePositive(Module.Dash.Distance, "Dash Distance")
-requirePositive(Module.Dash.Speed, "Dash Speed")
+requirePositive(Module.Dash.DurationSeconds, "Dash DurationSeconds")
+requirePositive(Module.Dash.PeakSpeed, "Dash PeakSpeed")
+requirePositive(Module.Dash.CurveExponent, "Dash CurveExponent")
+requirePositive(Module.Dash.MaxAcceleration, "Dash MaxAcceleration")
+-- handoff ~= handoff catches NaN, which passes every range check
+local handoff = Module.Dash.WalkHandoffStart
+if handoff ~= handoff or handoff < 0 or handoff >= 1 then
+	error(`Wall Defense Dash WalkHandoffStart must be at least 0 and below 1, got {handoff}`)
+end
 requirePositive(Module.Dash.CooldownSeconds, "Dash CooldownSeconds")
+requirePositive(Module.Dash.ServerCooldownSlackSeconds, "Dash ServerCooldownSlackSeconds")
+if Module.Dash.ServerCooldownSlackSeconds >= Module.Dash.CooldownSeconds then
+	error("Wall Defense Dash ServerCooldownSlackSeconds must be less than CooldownSeconds")
+end
+requirePositive(Module.Movement.SpeedTolerance, "Movement SpeedTolerance")
+requirePositive(Module.Movement.BurstSeconds, "Movement BurstSeconds")
+requirePositive(Module.Movement.ReplicationGraceSeconds, "Movement ReplicationGraceSeconds")
+requirePositive(Module.Movement.SettleSeconds, "Movement SettleSeconds")
+requirePositive(Module.Movement.BoundsMarginStuds, "Movement BoundsMarginStuds")
 requirePositive(Module.Simulation.StepSeconds, "Simulation StepSeconds")
 
 return Module

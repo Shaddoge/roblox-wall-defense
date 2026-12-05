@@ -11,6 +11,7 @@ local InventoryService = require(script.InventoryService)
 local KnockoutFeedService = require(script.KnockoutFeedService)
 local LeaderboardService = require(script.LeaderboardService)
 local MatchmakingService = require(script.MatchmakingService)
+local MovementGuard = require(script.MovementGuard)
 local PlayerDataStore = require(script.PlayerDataStore)
 local PlayerService = require(script.PlayerService)
 local PracticeService = require(script.PracticeService)
@@ -44,6 +45,7 @@ local services: { Service } = {
 	-- Queue before the Queue considers them
 	PracticeService,
 	StrikeService,
+	MovementGuard,
 	DashService,
 	CourtBallService,
 	QueueService,

@@ -23,7 +23,7 @@ The server owns the ball's trajectory, wall damage and elimination. A client onl
 | Parry (**Experimental**, not built) | R | LT | None yet |
 
 - **Proposed:** PC and touch aim the strike with the pointer, but never by raycasting the world, so a part behind the character cannot block the aim. The camera ray is intersected with the horizontal plane through the character, and the strike goes from the character toward that point. A ray that never reaches the plane, such as a cursor above the horizon, uses its own flat direction instead. A controller strikes along the flattened camera direction.
-- **Proposed:** a dash goes along the move input, or the way the avatar faces when standing still.
+- **Proposed:** a dash goes along the held move input (forward, backward, sideways or diagonal), locked when it starts. With no move input it goes toward the pointer on PC (the E key), or along the flat camera direction on controller and touch. Aiming a strike stays independent of the dash direction.
 - **Proposed:** on touch, a tap strikes (a touch that ends within 0.3 seconds and 10 pixels of where it began); a longer or moving touch is camera or thumbstick input and never strikes.
 
 ## Ball
@@ -55,7 +55,10 @@ The server owns the ball's trajectory, wall damage and elimination. A client onl
 
 - **Confirmed:** a cooldown-based directional dash for interception and emergency saves.
 - **Proposed:** movement only, with no passive strike.
-- The request carries a direction; its vertical part is ignored and a zero or non-finite direction changes nothing. The server moves the character at the dash speed for the dash distance, stopping early against a wall. A dash on cooldown, from a non-Participant or while dead changes nothing.
+- **Experimental (directional dash, 0.1 dash experiment, steps 1 and 2 of 5):** the client starts the dash the moment the Player asks; the server checks the request, keeps the cooldown and judges the movement afterwards. The speed starts at `PeakSpeed` and falls to zero over `DurationSeconds` as `(1 - progress) ^ CurveExponent`, so the ideal distance is `PeakSpeed x DurationSeconds / (CurveExponent + 1)` (12 studs with the starting values). The speed follows the elapsed time and the distance actually covered, so the distance does not depend on frame rate.
+- **Experimental, handing back to walking:** from `WalkHandoffStart` of the way through, the held move input is blended in, so a Player who keeps holding a direction ends the dash at walking speed instead of stopping first. With no input held the dash eases to a stop. Walls and the Court floor still apply; the character cannot be knocked down in a Court.
+- A dash on cooldown, from a non-Participant or while dead is not sent. It is canceled by death, a new character and leaving the Court.
+- **Experimental, server checks (step 2):** a dash the server refuses (on cooldown, from a non-Participant, while dead, or with a malformed direction) is stopped on the Player's screen. The server allows a dash once per `CooldownSeconds` on average, forgiving one early arrival by up to `ServerCooldownSlackSeconds`. In a Court, a character that moves further than walking (with `SpeedTolerance`) plus its accepted dashes allow, or leaves the walls by more than `BoundsMarginStuds`, is put back where it last moved legally. Ordinary network delay must not cause this; the limits and what they cannot catch are in [architecture.md](architecture.md#step-2-as-built).
 - **Experimental:** automatic interception.
 
 ## Walls and elimination
@@ -99,7 +102,16 @@ All are starting guesses. They live in `src/shared/WallDefenseConfig.luau`, neve
 | Strike position error limit | 16 | Proposed placeholder. Furthest the reported position may be from the server's copy of the Player, in studs; also the size of the cheating loophole |
 | Strike server tolerance | 1 | Proposed. Studs the server allows over the strike radius |
 | Strike server cooldown slack | 0.1 | Proposed. Seconds taken off the cooldown the server enforces, so network jitter cannot refuse a legal swing |
-| Dash distance, speed, cooldown | 16, 80, 1.5 | Proposed |
+| Dash duration, peak speed, curve exponent | 0.3, 100, 1.5 | **Experimental.** Ideal distance 12 (was 16 at a constant 80) |
+| Dash walk handoff start | 0.5 | **Experimental.** Share of the duration at which held move input starts blending in |
+| Dash max acceleration | 4000 | **Experimental.** Studs per second squared; the force limit is this times the character's mass. Unlimited force threw the character into the air at walls |
+| Dash cooldown | 1.5 | **Experimental** |
+| Dash server cooldown slack | 0.1 | **Experimental.** Seconds one dash may arrive early; never adds up over several dashes |
+| Movement speed tolerance | 0.1 | **Experimental.** Share over WalkSpeed and over a dash's distance the server allows |
+| Movement burst | 0.25 | **Experimental.** Seconds of walking kept in reserve for replication bursts; also the most a client can jump at once. Must keep `WalkSpeed x (1 + tolerance) x (burst + dash duration)` below the dash distance (9.7 < 12) |
+| Movement replication grace | 0.5 | **Experimental.** Seconds the server waits for a dash request whose movement arrived first, and that a dash's distance outlives the dash |
+| Movement settle | 1 | **Experimental.** Seconds the server ignores positions after moving a character |
+| Movement bounds margin | 2 | **Experimental.** Studs past the walls' inner faces the root may be |
 | Simulation step | 1/60 | Fixed step of the server's ball simulation |
 | Strike trace (`Diagnostics.StrikeTrace`) | false | Studio-only diagnostics, not a gameplay value; see [architecture.md](architecture.md#studio-only-diagnostics-to-add-first) |
 | Classic Defense lives | 3 | Proposed |
@@ -121,6 +133,26 @@ Each is run in a single Studio playtest unless it says otherwise. Fun is a human
 - **R-8:** After many resets there is no duplicate ball, timer, input or connection.
 - **R-9:** Outside the development harness, the inherited Lobby, Free Battle and Arena behave as before.
 - **R-10:** The developer can sustain a rally and intentionally bank a shot, with no Rewards and no elaborate assets.
+
+## Directional dash and strike window acceptance tests (experiment, 2026-12-05)
+
+Part of 0.1; see [architecture.md](architecture.md#directional-dash-and-active-strike-window-approved-plan-2026-12-05). They supplement R-4 to R-6. Status after step 2 of 5.
+
+| Test | Step | Status |
+| --- | --- | --- |
+| **W-1:** a dash alone never redirects the ball | 1, 3 | The dash code has no path to the Court's strike; with the window, checked in step 3 |
+| **W-2:** a strike redirects an eligible ball already within range at once | 3, 4 | Not built |
+| **W-3:** an early strike connects when the ball enters range before the window ends | 3, 4 | Not built |
+| **W-4:** a strike outside the active window misses | 3 | Not built |
+| **W-5:** each strike redirects the ball at most once | 3 | Not built |
+| **W-6:** holding or repeating Strike cannot bypass the cooldown | 2, 3 | Dash: run, a dash sent 0.35 s after another was rejected and its movement corrected; eight dashes at 1.52 s spacing under the poor profile were all accepted. Strike half waits for step 3 |
+| **W-7:** a Player can dash sideways while aiming a strike elsewhere | 1, 4 | Dash direction is independent of the strike aim; the strike half waits for step 4 |
+| **W-8:** a successful strike does not interrupt the dash | 3, 4 | Not built |
+| **W-9:** diagonal dashes go no farther than cardinal ones | 1 | Run: 12.00 studs in six directions |
+| **W-10:** fast ball and character movement cannot miss an overlap | 3, 4 | Not built |
+| **W-11:** predicted and authoritative contacts reconcile under latency | 4, 5 | Not built |
+| **W-12:** walls and Court boundaries cannot be bypassed | 1, 2 | Run: physical walls hold; a client teleport 60 studs through the wall was put back (0.00 studs off) |
+| **W-13:** dash and strike state is cleaned up on death, reset and leaving the Court | 1 to 4 | Dash: run for death and leaving; respawn and reset follow the same cancel path; strike window not built |
 
 ## Proposed strike synchronization acceptance tests
 
