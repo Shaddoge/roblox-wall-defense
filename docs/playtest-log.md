@@ -12,7 +12,8 @@ Newest entry first. Each entry records what was observed, what changed because o
 
 **Cost:** the band is also the margin that keeps a predicted strike from being refused (the config comment asks for about 1 stud). At 0.5 a predicted strike near the edge can now be refused when the client and server disagree about the ball by more than that, which shows as a `Correct` slide. The two failures trade against each other; the gap cannot be small and safe at once.
 
-**Not checked:** no Studio run. Needs the server trace (`distance` against `threshold`) for the click above to confirm the cause, then a repeat of backward dashes into a ball at the edge of reach.
+**Developer verdict (their words):** could not replicate the ball moving too quickly after a dash; "it looks okay now". The server trace was not compared, so the cause stays inferred.
+
 
 ## 2026-12-05: Strike position claims checked (0.2 step 9, C-11)
 
