@@ -10,6 +10,10 @@
 	position that broke no rule. Ordinary replication delay must never cause a
 	correction, so every limit carries slack (WallDefenseConfig.Movement).
 
+	It also checks the positions clients report with their strikes: each one
+	must be passed by the server's copy of the character soon after (see
+	ClaimCheck), or ClaimFailed fires.
+
 	A character is tracked from the first time it is seen inside its Court, or
 	from rebase, which server code that moves a tracked character must call.
 ]]
@@ -22,7 +26,9 @@ local StarterPlayer = game:GetService("StarterPlayer")
 local Signal = require(ReplicatedStorage.Packages.signal)
 
 local DashMotion = require(ReplicatedStorage.Shared.DashMotion)
+local StrikeTrace = require(ReplicatedStorage.Shared.StrikeTrace)
 local WallDefenseConfig = require(ReplicatedStorage.Shared.WallDefenseConfig)
+local ClaimCheck = require(script.Parent.ClaimCheck)
 local Court = require(script.Parent.Court)
 local CourtActionGuard = require(script.Parent.CourtActionGuard)
 local MovementBudget = require(script.Parent.MovementBudget)
@@ -42,9 +48,14 @@ type Tracker = {
 	LastValidPosition: Vector3,
 	-- Set while positions the client sent before a server move may still arrive
 	SettleStartedAt: number?,
+	-- Strike positions waiting for the server's copy to pass them
+	Claims: ClaimCheck.Claims,
 }
 
 local MOVEMENT = WallDefenseConfig.Movement
+local STRIKE = WallDefenseConfig.Strike
+-- The strike cooldown allows about two within ClaimCheckSeconds
+local MAX_PENDING_CLAIMS = 4
 -- Also the deepest overdraft allowed: the movement that can run ahead of its
 -- request is at most one dash
 local DASH_STUDS = DashMotion.getDistance(WallDefenseConfig.Dash) * (1 + MOVEMENT.SpeedTolerance)
@@ -56,6 +67,9 @@ local BUDGET_RULES: MovementBudget.Rules = {
 local Module = {
 	-- Fires after the server has put a Player's character back
 	Corrected = Signal.new() :: Signal.Signal<Player, CorrectionReason>,
+	-- Fires when the server's copy of a Player never passed a position they
+	-- reported with a strike
+	ClaimFailed = Signal.new() :: Signal.Signal<Player>,
 }
 
 local trackers: { [Player]: Tracker? } = {}
@@ -84,6 +98,7 @@ local function startTracking(player: Player, court: Court.Court, root: BasePart,
 		LastSamplePosition = root.Position,
 		LastValidPosition = root.Position,
 		SettleStartedAt = nil,
+		Claims = ClaimCheck.new(),
 	}
 	tracker.Budget.Studs = getWalkRate(tracker) * MOVEMENT.BurstSeconds
 	trackers[player] = tracker
@@ -91,11 +106,14 @@ local function startTracking(player: Player, court: Court.Court, root: BasePart,
 end
 
 -- Takes LastValidPosition as the new start, and ignores positions until the
--- client has had time to see where the server put its character
+-- client has had time to see where the server put its character. Pending
+-- claims are dropped undecided, since the server's move breaks the path they
+-- are judged against.
 local function beginSettle(tracker: Tracker, now: number)
 	tracker.Budget = MovementBudget.new(0)
 	tracker.LastSamplePosition = tracker.LastValidPosition
 	tracker.SettleStartedAt = now
+	ClaimCheck.clear(tracker.Claims)
 end
 
 local function correct(player: Player, tracker: Tracker, reason: CorrectionReason, now: number)
@@ -141,6 +159,29 @@ local function step(player: Player, tracker: Tracker, now: number, deltaSeconds:
 		correct(player, tracker, "OutOfBounds", now)
 	elseif MovementBudget.spend(tracker.Budget, BUDGET_RULES, now, moved) == "Exceeded" then
 		correct(player, tracker, "Speed", now)
+	elseif #tracker.Claims > 0 then
+		local from = court:ToCourtPosition(previous)
+		local to = court:ToCourtPosition(worldPosition)
+		ClaimCheck.observe(tracker.Claims, from, to, now, STRIKE.ClaimMatchStuds, function(claim, verdict)
+			if StrikeTrace.isEnabled() then
+				StrikeTrace.log(
+					"S",
+					"claim",
+					"verdict",
+					verdict,
+					"after",
+					now - claim.ReceivedAt,
+					"pos",
+					claim.Position
+				)
+			end
+			if verdict == "Failed" then
+				if RunService:IsStudio() then
+					warn(`MovementGuard: {player.Name} reported a strike position they never reached`)
+				end
+				Module.ClaimFailed:Fire(player)
+			end
+		end)
 	end
 end
 
@@ -186,6 +227,49 @@ function Module.rebase(player: Player)
 		return
 	end
 	beginSettle(startTracking(player, court, root, humanoid), os.clock())
+end
+
+--[[
+	How far, in studs, a position a Player reports with a strike may be from
+	the server's copy of their character: ClaimWalkSeconds of walking, plus the
+	distance of any accepted dash the server has not seen yet. Zero without a
+	living character in a Court.
+]]
+function Module.getClaimAllowance(player: Player): number
+	local _, root, humanoid = getAliveParts(player)
+	if root == nil or humanoid == nil then
+		return 0
+	end
+
+	local walkingStuds = humanoid.WalkSpeed * (1 + MOVEMENT.SpeedTolerance) * STRIKE.ClaimWalkSeconds
+	local tracker = trackers[player]
+	if tracker == nil or tracker.Root ~= root then
+		return walkingStuds
+	end
+	local budget = tracker.Budget
+	local dashStuds = if os.clock() <= budget.DashExpiresAt then budget.DashStuds else 0
+	return walkingStuds + dashStuds
+end
+
+--[[
+	Waits up to ClaimCheckSeconds for the server's copy of the Player to pass
+	within ClaimMatchStuds of a position they reported with a strike (Court
+	space), and fires ClaimFailed if it does not. Does nothing for a character
+	that is not tracked, or while the server ignores its positions after moving
+	it.
+]]
+function Module.expectClaim(player: Player, courtPosition: Vector2)
+	local tracker = trackers[player]
+	if tracker == nil or tracker.SettleStartedAt ~= nil then
+		return
+	end
+
+	local now = os.clock()
+	ClaimCheck.add(tracker.Claims, {
+		Position = courtPosition,
+		ReceivedAt = now,
+		Deadline = now + STRIKE.ClaimCheckSeconds,
+	}, MAX_PENDING_CLAIMS)
 end
 
 -- Allows one dash's distance on top of walking, for a dash the server accepted

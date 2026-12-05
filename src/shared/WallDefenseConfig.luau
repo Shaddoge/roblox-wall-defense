@@ -53,19 +53,29 @@ export type WallDefenseConfig = {
 		-- guarantees half the strike speed toward the opponent, 75 about a
 		-- quarter. 180 turns the limit off.
 		DuelAimHalfAngleDegrees: number,
-		-- How far from the server's copy of the Player a client's reported
-		-- position may be. The server's copy trails the client by about 0.35 s
-		-- (about 6 studs walking, up to a dash's 16), so a strike would be
-		-- refused at ranges the client showed as hits. This is also how far a
-		-- cheating client could stretch its reach.
-		MaxPositionErrorStuds: number,
+		-- How many seconds of walking a client's reported position may be ahead
+		-- of the server's copy of the Player, on top of any accepted dash the
+		-- server has not seen yet. The server's copy reaches a position 0.17 to
+		-- 0.23 s after the strike request arrives, so a strike would otherwise
+		-- be refused at ranges the client showed as hits. This times the walking
+		-- speed is how far one false claim can stretch reach before it is
+		-- caught.
+		ClaimWalkSeconds: number,
+		-- How long the server waits for its copy of the Player to pass the
+		-- reported position before it calls the claim false
+		ClaimCheckSeconds: number,
+		-- How close the server's copy must pass to the reported position to
+		-- confirm it
+		ClaimMatchStuds: number,
 		-- Extra reach the server allows over Radius, so a hit at the ring's edge
 		-- is not lost to rounding or a few milliseconds of clock error
 		ServerToleranceStuds: number,
 		-- Extra reach over Radius within which the client predicts a hit. Keep it
 		-- below ServerToleranceStuds by more than the client's and server's
 		-- disagreement about where the ball is (about a stud at strike speed), so
-		-- a strike the client predicts is never refused and rubber-banded.
+		-- a strike the client predicts is never refused and rubber-banded. The
+		-- gap is also the band where the server strikes and the client shows a
+		-- miss, so a wider gap trades more unpredicted strikes for fewer refusals.
 		ClientToleranceStuds: number,
 		-- Taken off the cooldown the server enforces, so network jitter cannot
 		-- refuse a swing the client was allowed to send
@@ -186,8 +196,10 @@ local Module: WallDefenseConfig = {
 		MaxRewindSeconds = 0.2,
 		GoalSaveSeconds = 0.1,
 		DuelAimHalfAngleDegrees = 60,
-		MaxPositionErrorStuds = 16,
-		ServerToleranceStuds = 2,
+		ClaimWalkSeconds = 0.25,
+		ClaimCheckSeconds = 0.5,
+		ClaimMatchStuds = 2,
+		ServerToleranceStuds = 1.5,
 		ClientToleranceStuds = 1,
 		ServerCooldownSlackSeconds = 0.1,
 	},
@@ -285,7 +297,9 @@ local duelAngle = Module.Strike.DuelAimHalfAngleDegrees
 if duelAngle ~= duelAngle or duelAngle <= 0 or duelAngle > 180 then
 	error(`Wall Defense Strike DuelAimHalfAngleDegrees must be above 0 and at most 180, got {duelAngle}`)
 end
-requirePositive(Module.Strike.MaxPositionErrorStuds, "Strike MaxPositionErrorStuds")
+requirePositive(Module.Strike.ClaimWalkSeconds, "Strike ClaimWalkSeconds")
+requirePositive(Module.Strike.ClaimCheckSeconds, "Strike ClaimCheckSeconds")
+requirePositive(Module.Strike.ClaimMatchStuds, "Strike ClaimMatchStuds")
 requirePositive(Module.Strike.ServerToleranceStuds, "Strike ServerToleranceStuds")
 requirePositive(Module.Strike.ClientToleranceStuds, "Strike ClientToleranceStuds")
 requirePositive(Module.Strike.ServerCooldownSlackSeconds, "Strike ServerCooldownSlackSeconds")

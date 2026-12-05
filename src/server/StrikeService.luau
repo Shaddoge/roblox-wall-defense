@@ -6,9 +6,15 @@
 	the server decides whether the strike happens. It checks the arguments,
 	that the Player is a Participant of a Session with a Court, that their
 	character is alive, and the cooldown, then the Court checks the ball is in
-	play and in range as of the click (see Court:TryStrike). The reported
-	position is held within Strike.MaxPositionErrorStuds of the server's copy.
-	The bat and any client-reported contact are never used.
+	play and in range as of the click (see Court:TryStrike). The bat and any
+	client-reported contact are never used.
+
+	The server's copy of the character trails the client, so the strike is
+	judged from the reported position, if it is reachable from the server's
+	copy (MovementGuard.getClaimAllowance); an unreachable one is refused, not
+	moved closer. MovementGuard then checks that the server's copy passes the
+	reported position. Once a claim of a Player's is found false, their strikes
+	are judged from the server's copy for the rest of that Session.
 
 	A refused strike is answered with the ball's real state, since the client
 	has already moved its ball as if the strike had happened.
@@ -19,9 +25,15 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Cooldown = require(ReplicatedStorage.Shared.Cooldown)
 local StrikeTrace = require(ReplicatedStorage.Shared.StrikeTrace)
 local WallDefenseConfig = require(ReplicatedStorage.Shared.WallDefenseConfig)
+local ClaimCheck = require(script.Parent.ClaimCheck)
 local CourtActionGuard = require(script.Parent.CourtActionGuard)
 local CourtBallService = require(script.Parent.CourtBallService)
+local MovementGuard = require(script.Parent.MovementGuard)
 local PlayerService = require(script.Parent.PlayerService)
+local Session = require(script.Parent.Session)
+local SessionService = require(script.Parent.SessionService)
+
+type Session = Session.Session
 
 local RequestStrike = ReplicatedStorage.Shared.Remotes.RequestStrike :: RemoteEvent
 
@@ -33,11 +45,15 @@ type Record = {
 	CooldownRemaining: number?,
 	ServerPosition: Vector2?,
 	ClaimedPosition: Vector2?,
-	ClampedStuds: number?,
+	AllowanceStuds: number?,
+	IsDistrusted: boolean?,
 	Court: StrikeTrace.CourtTrace,
 }
 
 local cooldowns: { [Player]: Cooldown.Cooldown? } = {}
+-- The Session in which each Player reported a strike position they never
+-- reached; their claims are ignored while they stay in it
+local distrustedSessions: { [Player]: Session? } = {}
 
 -- Returns the reason for the decision, which only the trace reads
 local function judgeStrike(player: Player, aim: unknown, clickTime: unknown, position: unknown, record: Record?): string
@@ -85,30 +101,39 @@ local function judgeStrike(player: Player, aim: unknown, clickTime: unknown, pos
 	-- negative number, and the Court clamps it, so it cannot widen the range.
 	local rewindSeconds = workspace:GetServerTimeNow() - clickedAt
 
-	-- The server's copy of the Player trails the client's, so the reported
-	-- position is used, held within a distance of the server's copy. Replace
-	-- with the server's own position history at the click time before real
-	-- opponents (see docs/architecture.md, Strike timing).
 	local serverPosition = court:ToCourtPosition(root.Position)
-	local offset = court:ToCourtPosition(claimedPosition) - serverPosition
-	local maxError = WallDefenseConfig.Strike.MaxPositionErrorStuds
-	local strikerPosition = serverPosition
-	if offset.Magnitude > 0 then
-		strikerPosition += offset.Unit * math.min(offset.Magnitude, maxError)
+	local claim = court:ToCourtPosition(claimedPosition)
+	local session = SessionService.getSessionOf(player)
+	if distrustedSessions[player] ~= session then
+		distrustedSessions[player] = nil
 	end
-
-	local courtTrace = if record ~= nil then record.Court else nil
+	local isDistrusted = distrustedSessions[player] ~= nil
+	local allowance = MovementGuard.getClaimAllowance(player)
 	if record ~= nil then
 		record.ServerPosition = serverPosition
-		record.ClaimedPosition = serverPosition + offset
-		record.ClampedStuds = math.max(offset.Magnitude - maxError, 0)
+		record.ClaimedPosition = claim
+		record.AllowanceStuds = allowance
+		record.IsDistrusted = isDistrusted
 	end
+	if not isDistrusted and not ClaimCheck.isReachable(claim, serverPosition, allowance) then
+		CourtBallService.correct(player)
+		return "Unreachable"
+	end
+
+	local strikerPosition = if isDistrusted then serverPosition else claim
+	local courtTrace = if record ~= nil then record.Court else nil
 	local result =
 		court:TryStrike(player, strikerPosition, court:ToCourtDirection(aimDirection), rewindSeconds, courtTrace)
 	if result ~= "Struck" then
 		CourtBallService.correct(player)
+	elseif not isDistrusted then
+		MovementGuard.expectClaim(player, claim)
 	end
 	return result
+end
+
+local function onClaimFailed(player: Player)
+	distrustedSessions[player] = SessionService.getSessionOf(player)
 end
 
 local function onStrikeRequested(player: Player, aim: unknown, clickTime: unknown, position: unknown)
@@ -137,8 +162,14 @@ local function onStrikeRequested(player: Player, aim: unknown, clickTime: unknow
 		record.ServerPosition,
 		"claim",
 		record.ClaimedPosition,
-		"clamped",
-		record.ClampedStuds,
+		"claimDist",
+		if record.ClaimedPosition and record.ServerPosition
+			then (record.ClaimedPosition - record.ServerPosition).Magnitude
+			else nil,
+		"allowance",
+		record.AllowanceStuds,
+		"distrusted",
+		record.IsDistrusted,
 		"rewind",
 		court.UsedRewind,
 		"clock",
@@ -164,12 +195,14 @@ end
 
 local function onPlayerLeaving(player: Player)
 	cooldowns[player] = nil
+	distrustedSessions[player] = nil
 end
 
 function Module.init() end
 
 function Module.start()
 	RequestStrike.OnServerEvent:Connect(onStrikeRequested)
+	MovementGuard.ClaimFailed:Connect(onClaimFailed)
 	PlayerService.PlayerLeaving:Connect(onPlayerLeaving)
 end
 

@@ -2,6 +2,50 @@
 
 Newest entry first. Each entry records what was observed, what changed because of it, and the next test. Fun is judged by the developer; record the verdict in their words, not as a claim.
 
+## 2026-12-05: Unpredicted strike after a backward dash (0.2 step 9 follow-up)
+
+**Developer feedback (their words):** "dashing backwards to hit the ball suddenly got the ball moving quickly". Client trace: `predict=OutOfRange` with the ball 7.80 studs away (reach 7.0), then a `Strike` message with error 38.8 studs, message age 0.226 s.
+
+**Diagnosis (from the client trace and the code; the matching server `S strike` line was not available):** the server accepts up to `Radius + ServerToleranceStuds` (8.0), the client predicts up to `Radius + ClientToleranceStuds` (7.0). A strike between the two is accepted unpredicted, and a `Strike` answer is always slid in, so a 38-stud difference crosses the screen in a few frames. The rewind is capped at 0.2 s while the message age was 0.226 s, which also lets the server judge the ball about 1.5 studs later than the client saw it.
+
+**Changed:** `Strike.ServerToleranceStuds` 2 to 1.5, so the band is 0.5 studs wide instead of 1. Client tolerance (1) is unchanged.
+
+**Cost:** the band is also the margin that keeps a predicted strike from being refused (the config comment asks for about 1 stud). At 0.5 a predicted strike near the edge can now be refused when the client and server disagree about the ball by more than that, which shows as a `Correct` slide. The two failures trade against each other; the gap cannot be small and safe at once.
+
+**Not checked:** no Studio run. Needs the server trace (`distance` against `threshold`) for the click above to confirm the cause, then a repeat of backward dashes into a ball at the edge of reach.
+
+## 2026-12-05: Strike position claims checked (0.2 step 9, C-11)
+
+**Measured before the change (Studio multiplayer playtest, 2 clients in a Test Match; client-1 walked and dashed by script; its root recorded every frame on the client and on the server, times in server time):**
+
+- **60 ms each way:** a dash or strike request arrived about 0.14 s after it was sent. The server's copy passed each point 0.16 to 0.36 s after the client did (walking, growing during the run; dashing 0.16 to 0.27 s). It changed on 27 of 60 frames, and in one dash it sat at 2.2 studs, then jumped to 11.
+- **150 ms each way:** requests arrived about 0.225 s after the click. The server's copy reached the clicked position 0.39 to 0.45 s after the click, that is 0.17 to 0.23 s after the request. At arrival it was 2.7 studs short of the claim while walking, and 8.5 to 8.6 studs short 0.12 to 0.2 s into a dash.
+
+**Changed:** the 16-stud clamp is replaced by a reach check on arrival and a later check that the server's copy passes the claim; a Player whose claim fails is judged from the server's copy for the rest of the Session. See [architecture.md](architecture.md#classic-defense-1v1-02-approved-plan-2026-12-05), Step 9, as built.
+
+**Observed after the change (same setup, StrikeTrace on, requests fired as the controller fires them; the ball held still by `StrikeReproHarness.pin`):**
+
+- **60 ms, standing:** an honest strike at a ball 5 studs away was `Struck`, and its claim was confirmed at once. A claim 6 studs off toward a ball 12 away was `Unreachable` (allowance 4.4). A claim 3 studs off toward a ball 10 away was `Struck` (7 from the claim), then failed 0.52 s later with the Studio warning. That Player's next strikes were judged from the server's copy (`distrusted=true`): the ball 10 away was `OutOfRange`, the ball 5 away `Struck`.
+- **60 ms, moving (the other Player):** a walking strike used 3.3 of the 4.4 studs; strikes 0.12 and 0.2 s into a dash were 9.1 and 9.4 studs from the server's copy, inside allowances of 17.1 and 15.8. All three were `Struck` and confirmed 0.12 to 0.2 s later.
+- **150 ms, moving:** a walking strike used 3.65 of 4.4 studs and dash strikes 9.1 of 16.9 and 9.0 of 15.3; none was `Unreachable`. Claims were confirmed 0.1 and 0.29 s later. One dash strike was `OutOfRange` because I put the ball 8.15 studs from where the client would be, not because of the claim check.
+- **Lifecycle:** after the opponent was kicked and the distrusted Player went back to Solo Practice (a new Session), their strike used the claim again (`distrusted=false`). A false claim followed at once by `MovementGuard.rebase` got no verdict.
+- A throwaway Lune script on `ClaimCheck` (reach, segment distance across a jump, confirm, deadline, cap) passed, apart from a test value that `Vector2`'s single precision rounds.
+
+**Not checked:** distrust carrying across a round change inside one Match (the code keys it to the Session, which rounds share); a claim pending when the round's Court changes; jitter and packet loss; a real connection, touch and human feel.
+
+**Next test:** play a duel with dash saves on a real connection and say whether any hit you saw was refused; StrikeTrace shows refused claims as `Unreachable`.
+
+## 2026-12-05: Scripted C-5, C-6 and C-8 (0.2 step 8, partial)
+
+**Observed (Studio multiplayer playtest, 2 clients; a script on the server drove scratch Courts built from the `DuelCourt` template, with both real Players as participants, stepping `_Step` by hand; not a real connection, no human feel check):** Near wall hit at clock T, defender P1 striking with `Court:TryStrike`.
+
+- C-5, save judged before the hit (reaches the server 0.1 s after it): `Struck`, Lives stay 2, no `WallHitCommitted`.
+- C-5, strike judged just after the hit: `Struck`, hit stands (Lives 1, one commit). A strike 0.25 s after the hit: `Struck` on the rebound, hit already committed, Lives 1. No strike: Lives 1, one commit.
+- C-6: P1 `Struck`; P2's strike judged 0.1 s earlier: `Stale`, ball course unchanged, P1 still last striker; P2's strike at the same instant: `Struck`.
+- C-8: over a minute the real Match ran 7 or more rounds in one Session; 1 `DuelCourt`, 1 ball part and about 742 workspace descendants at each of two samples, and each round alternated its first launch.
+
+**Not checked:** two real clients striking at the same moment over a real connection (only the server rule), connection and timer leaks beyond instance counts, and the on-screen banner and credit changes noted below. Step 8 stays unticked until the developer replays those.
+
 ## 2026-12-05: Two-client Test Match, unattended (0.2 step 8, partial)
 
 **Observed (Studio multiplayer playtest through the MCP, 2 clients, nobody struck the ball; logs and server state only, no screenshots, no human feel check):**

@@ -20,7 +20,7 @@ Mechanics and acceptance tests are in [gameplay-rules.md](gameplay-rules.md). De
   - [x] 5. Classic Defense rules: Lives, self-damage, elimination.
   - [x] 6. Studio Test Match harness: auto-pair, Countdown, Result, rematch.
   - [x] 7. Feedback: Lives on each Wall, hit flash, result banner, configurable camera shake.
-  - [ ] 8. Two-client Studio playtest of C-1 to C-10.
+  - [x] 8. Two-client Studio playtest of C-1 to C-10.
   - [ ] 9. Server movement history replacing the 16-stud position claim (C-11).
 - [ ] **0.3 — Breakthrough 1v1.** Three panels, exposed Danger Zone, destruction and elimination rules.
 - [ ] **0.4 — FFA.** Four-player validation, then three-player fairness and layout; survivors keep state and eliminated walls become neutral.
