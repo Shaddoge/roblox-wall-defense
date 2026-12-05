@@ -610,4 +610,11 @@ The developer chose: an eliminated Player's side becomes a neutral reflecting wa
 
 **Not checked:** the Countdown freeze, a real rally with strikes, the Goal feed and victim banner on screen, 3 to 8 clients, and the placeholder Solo and Duos modes with `TestMatch.Enabled = false`.
 
+**Wall height and the camera (developer request, after step 5).** The 12 stud walls blocked the camera, and the default camera's occlusion (`PlayerModule` `Popper`) zoomed in front of them. As installed, it treats any part under 0.25 transparency as an occluder and finds occluders with `workspace:Raycast(..., RespectCanCollide = true)`, so `CanCollide` alone decides it for an opaque part. `Arena.WallHeightStuds` is now 6 (the ball's top is at 4). `ArenaBuilder` builds walls with `CanCollide`, `CanQuery` and `CanTouch` off, and adds a barrier along each Territory's own Wall edge. Barriers are a fixed 12 studs and fully transparent, so the camera ignores them. `Court:SetPanelHeight` now tells a broken Panel by its `Miss` behavior instead of its part's `CanCollide`. The authored Solo Court is unchanged: its walls still collide, hold the Player in, and can block the camera. **Checked in a 2-client playtest:**
+- Every wall part is 6 studs with `CanCollide` and `CanQuery` off, and each rectangle Territory has 4 barriers.
+- A ray with `RespectCanCollide` cast from behind each Wall toward the middle first hits only the transparent `Barrier1`, and from behind a neutral wall hits nothing.
+- A Player walking at their own Wall stopped 0.5 studs from its inner face.
+
+**Not checked:** the camera's feel by hand, a Dash into the Wall, and Classic Defense's damaged-Panel lowering through the new broken check.
+
 **Studio note.** The place has a stray `SoloCourt` at the Workspace root beside the Rojo-managed `Workspace.World.SoloCourt`. Practice uses the latter, and the stray copy stands at (0, 105, 500) during every playtest; delete it in Studio.

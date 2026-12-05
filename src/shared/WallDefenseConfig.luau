@@ -275,7 +275,7 @@ local Module: WallDefenseConfig = {
 		PanelsPerWall = 3,
 	},
 	Arena = {
-		WallHeightStuds = 12,
+		WallHeightStuds = 6,
 		WallThicknessStuds = 2,
 		Layouts = {
 			{

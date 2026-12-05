@@ -885,8 +885,7 @@ end
 --[[
 	Lowers a Panel to a share of its original height over `seconds`, keeping
 	its bottom in place, so a Panel that has taken hits looks lower. The ball's
-	rule does not read the part, so only the look and the avatars' collision
-	change. The share is measured from the model's own height, so repeated
+	rule does not read the part, so only the part itself changes. The share is measured from the model's own height, so repeated
 	calls never compound. Does nothing for a Territory or Panel the Court does
 	not have, a closed Territory, or a Panel that is broken.
 ]]
@@ -894,7 +893,12 @@ function Module.SetPanelHeight(self: Court, id: TerritoryId, panel: number, frac
 	local territory = self._TerritoryById[id]
 	local sideParts = if territory then self._PanelParts[territory.Side] else nil
 	local parts = if sideParts then sideParts[panel] else nil
-	if self._IsDestroyed or territory == nil or territory.IsClosed or parts == nil or not parts[1].CanCollide then
+	if self._IsDestroyed or territory == nil or territory.IsClosed or parts == nil then
+		return
+	end
+	-- A broken Panel is a Miss to the ball; its parts' collision says nothing,
+	-- since a generated Arena's walls never collide
+	if self._Polygon[territory.Side].Panels[panel].Behavior == "Miss" then
 		return
 	end
 

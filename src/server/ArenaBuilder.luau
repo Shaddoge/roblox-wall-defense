@@ -1,19 +1,21 @@
 --!strict
 
 --[[
-	Builds the graybox Instances of an Arena Layout: a floor, a solid wall on
-	every side (a Wall split into its Panels), and in each Territory a spawn
-	marker and invisible barriers on its edges that are not the Wall. The
-	geometry comes from ArenaLayout alone, so a Court built from this model
-	(see Court.fromLayout) and the Studio preview show the same Arena.
+	Builds the graybox Instances of an Arena Layout: a floor, a wall on every
+	side (a Wall split into its Panels), and in each Territory a spawn marker
+	and invisible barriers on all its edges. The geometry comes from
+	ArenaLayout alone, so a Court built from this model (see Court.fromLayout)
+	and the Studio preview show the same Arena.
 
 	The model's `Origin` part (its PrimaryPart) sits at the Layout's center on the
 	floor's top face, and its axes are the Layout's: Court space is Origin's
 	local space, with the Layout's Z as the Vector2's Y.
 
 	The barriers keep characters, a Dash included, inside their Territory by
-	physics, with nothing to correct afterwards. The ball has no Instance, so
-	they never change its course.
+	physics, with nothing to correct afterwards. The walls themselves neither
+	collide nor take raycasts, because the default camera zooms in front of
+	any opaque part a raycast hits, and fully transparent barriers never make
+	it zoom. The ball has no Instance, so none of these change its course.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -30,6 +32,9 @@ export type BuildOptions = {
 
 local FLOOR_THICKNESS_STUDS = 2
 local BARRIER_THICKNESS_STUDS = 1
+-- Taller than any character, whatever the walls' height, since nothing else
+-- holds a character in
+local BARRIER_HEIGHT_STUDS = 12
 -- Neighboring floor slabs overlap, so each sits a hair higher than the last to
 -- keep their top faces from flickering against each other
 local FLOOR_STACK_STUDS = 0.002
@@ -78,6 +83,14 @@ function Module.frameAlong(center: Vector2, height: number, along: Vector2): CFr
 	return CFrame.fromMatrix(toLocal(center, height), Vector3.new(along.X, 0, along.Y), Vector3.yAxis)
 end
 
+local function newWallPart(name: string, parent: Instance): Part
+	local part = newPart(name, parent)
+	part.CanCollide = false
+	part.CanQuery = false
+	part.CanTouch = false
+	return part
+end
+
 local function newInvisiblePart(name: string, parent: Instance): Part
 	local part = newPart(name, parent)
 	part.Transparency = 1
@@ -100,7 +113,7 @@ local function buildWall(layout: Layout, sideIndex: number, panelCount: number, 
 	local color = if side.Seat then Module.seatColor(side.Seat) else NEUTRAL_WALL_COLOR
 
 	if panelCount == 1 then
-		local wall = newPart(side.Id, parent)
+		local wall = newWallPart(side.Id, parent)
 		wall.Size = Vector3.new(footprintLength, config.WallHeightStuds, thickness)
 		wall.Color = color
 		wall.CFrame = origin * Module.frameAlong(footprintCenter, config.WallHeightStuds / 2, side.Tangent)
@@ -119,20 +132,20 @@ local function buildWall(layout: Layout, sideIndex: number, panelCount: number, 
 		local low = edges[index]
 		local high = edges[index + 1]
 		local center = side.Start + side.Tangent * ((low + high) / 2) - side.Normal * (thickness / 2)
-		local panel = newPart(`Panel{index}`, folder)
+		local panel = newWallPart(`Panel{index}`, folder)
 		panel.Size = Vector3.new(high - low, config.WallHeightStuds, thickness)
 		panel.Color = color
 		panel.CFrame = origin * Module.frameAlong(center, config.WallHeightStuds / 2, side.Tangent)
 	end
 end
 
--- A barrier just outside each Territory edge that is not its Wall, so the
--- Territory keeps its full size; each runs past its corners to close them
+-- A barrier just outside each Territory edge, so the Territory keeps its full
+-- size; each runs past its corners to close them. Edge 1's barrier, along the
+-- Wall, stands inside the Wall's thickness.
 local function buildBarriers(territory: ArenaLayout.Territory, parent: Instance, origin: CFrame)
-	local height = WallDefenseConfig.Arena.WallHeightStuds
+	local height = BARRIER_HEIGHT_STUDS
 	local corners = territory.Corners
-	-- Edge 1 runs along the Wall, from its Start to its End
-	for index = 2, #corners do
+	for index = 1, #corners do
 		local from = corners[index]
 		local to = corners[index % #corners + 1]
 		local along = to - from
@@ -140,7 +153,7 @@ local function buildBarriers(territory: ArenaLayout.Territory, parent: Instance,
 		-- Corners run clockwise, so inside is to the right of travel, as ArenaLayout
 		local inward = Vector2.new(-tangent.Y, tangent.X)
 		local center = (from + to) / 2 - inward * (BARRIER_THICKNESS_STUDS / 2)
-		local barrier = newInvisiblePart(`Barrier{index - 1}`, parent)
+		local barrier = newInvisiblePart(`Barrier{index}`, parent)
 		barrier.Size = Vector3.new(along.Magnitude + BARRIER_THICKNESS_STUDS * 2, height, BARRIER_THICKNESS_STUDS)
 		barrier.CFrame = origin * Module.frameAlong(center, height / 2, tangent)
 	end
