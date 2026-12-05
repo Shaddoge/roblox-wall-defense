@@ -152,7 +152,7 @@ local Module: WallDefenseConfig = {
 		MaxCatchUpSeconds = 0.25,
 	},
 	Practice = {
-		Enabled = true,
+		Enabled = false,
 	},
 	Diagnostics = {
 		StrikeTrace = false,

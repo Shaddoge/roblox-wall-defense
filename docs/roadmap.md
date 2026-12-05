@@ -11,8 +11,8 @@ Mechanics and acceptance tests are in [gameplay-rules.md](gameplay-rules.md). De
   - [x] Documentation and glossary adapted; conflicts with the inherited implementation recorded in [architecture.md](architecture.md).
   - [x] Developer review, and the decisions listed in the setup report.
   - [x] New Roblox experience and place created; its ids are in the README and `servePlaceIds` in `default.project.json` limits Rojo to it.
-- [ ] **0.1 — Solo Rally ← current.** Graybox return-wall court; one fixed-height ball; reliable ricochets; bat area strike with a directional return; cooldown dash; quick reset; basic feedback; PC and touch controls. No lives or panels, parry, queue integration or polished animation. Acceptance tests R-1 to R-10 in [gameplay-rules.md](gameplay-rules.md).
-- [ ] **0.2 — Classic Defense 1v1.** Opposite territories, wall lives, self-damage and elimination; local test match flow.
+- [x] **0.1 — Solo Rally.** Graybox return-wall court; one fixed-height ball; reliable ricochets; bat area strike with a directional return; cooldown dash; quick reset; basic feedback; PC and touch controls. No lives or panels, parry, queue integration or polished animation. Acceptance tests R-1 to R-10 in [gameplay-rules.md](gameplay-rules.md).
+- [ ] **0.2 — Classic Defense 1v1 ← current.** Opposite territories, wall lives, self-damage and elimination; local test match flow.
 - [ ] **0.3 — Breakthrough 1v1.** Three panels, exposed Danger Zone, destruction and elimination rules.
 - [ ] **0.4 — FFA.** Four-player validation, then three-player fairness and layout; survivors keep state and eliminated walls become neutral.
 - [ ] **0.5 — Experimental mechanics.** Evaluate parry, empowered strike, ball speed changes and mobile aiming.

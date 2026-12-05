@@ -2,6 +2,24 @@
 
 Newest entry first. Each entry records what was observed, what changed because of it, and the next test. Fun is judged by the developer; record the verdict in their words, not as a claim.
 
+## 2026-12-05: 0.1 acceptance pass (R-1 to R-10)
+
+**Observed (Studio solo playtest through the MCP; scripted checks, no human feel check except where noted):**
+
+- **R-1, pass:** the Player was in a Court with no other Player, queue or bot.
+- **R-2, pass in simulation:** 300 random balls at strike speed, with a 0.5 s step every tenth step, made 1,077 bounces. None left the bounds and none fell below base speed. The ball's height is the configured 2.5 and is set by the client's drawing only, so it was not measured on a live ball.
+- **R-3, pass:** a miss relaunched 1.02 s later (configured 1.0) and the ball moved at 40.
+- **R-4, pass (developer):** after the sync changes the developer said it "feels much better and consistent" and marked the test passed.
+- **R-5, pass:** an out-of-range strike, NaN time, NaN aim, infinite position, wrong types and missing arguments all left the ball unchanged (0 strikes counted). Two in-range strikes 0.05 s apart gave 1 strike.
+- **R-6, pass (developer):** marked passed by the developer after playing the dash. The cooldown was not re-measured here.
+- **R-7, pass (developer):** marked passed by the developer. Which devices they used was not recorded; the agent did not test touch.
+- **R-8, pass on the server:** after 40 forced launches and 25 forced misses and relaunches, the Court had the same one Heartbeat connection and one listener on each signal, and the workspace held the same 409 descendants. The client had one `CourtVisuals` and one Court. Client-side timers were not counted.
+- **R-9, pass (developer):** with `Practice.Enabled = false` the developer spawned in the normal Lobby, as in the arena template. Only the Lobby spawn was reported; Free Battle and a queued Arena match were not recorded. The agent's code reading, kept for reference: `PracticeService` returns before connecting anything unless `RunService:IsStudio()` and `Practice.Enabled`. `StrikeService`, `DashService`, `MovementGuard` and `CourtBallService` act only for a Player with a Court, and only practice creates one. So with the flag off nothing should reach the inherited Lobby, Free Battle or Arena. - **R-10, pass (developer):** sustaining a rally and intentionally banking a shot, marked passed by the developer.
+
+**Not checked:** Free Battle and a queued Arena match with the flag off, the agent's own touch test for R-7, a real internet connection, and the ball's drawn height on a live client.
+
+**Result:** R-1 to R-10 are all passed. 0.1 is ready for the developer to close.
+
 ## 2026-12-05: Edge strikes, late saves and the strike ring
 
 **Developer traces (their sessions, about 100 to 140 ms message age; client lines only):**
