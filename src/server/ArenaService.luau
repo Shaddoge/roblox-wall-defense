@@ -35,6 +35,7 @@ local SessionService = require(script.Parent.SessionService)
 local LastStandingRules = require(script.Parent.Modes.LastStanding)
 local ModeTypes = require(script.Parent.Modes.ModeTypes)
 local ScoreRules = require(script.Parent.Modes.Score)
+local WallDefenseRules = require(script.Parent.Modes.WallDefense)
 
 local VENUE_ID = "Arena"
 -- Studs above a spawn marker, so the character drops onto the venue instead
@@ -52,10 +53,11 @@ type Session = SessionModule.Session
 type ArenaMode = ArenaModes.ArenaMode
 export type MatchPhase = "Countdown" | "Active" | "Intermission" | "Results"
 
--- The rules each end condition plays by; a mode picks one with EndCondition
-local rulesFactories: { [ArenaModes.EndCondition]: ModeTypes.RulesFactory } = {
+-- The rules a mode plays by, picked by its RulesId, else its EndCondition
+local rulesFactories: { [string]: ModeTypes.RulesFactory? } = {
 	LastStanding = LastStandingRules.new,
 	Score = ScoreRules.new,
+	WallDefense = WallDefenseRules.new,
 }
 
 local Module = {
@@ -196,8 +198,12 @@ local function placeOnVenueAsync(player: Player, character: Model, spawnIndex: n
 		return
 	end
 
-	local spawnPoint = spawnPoints[(spawnIndex - 1) % #spawnPoints + 1]
-	character:PivotTo(spawnPoint.CFrame + Vector3.new(0, SPAWN_HEIGHT, 0))
+	local rules = matchRules
+	local placeCharacter = if rules ~= nil then rules.PlaceCharacter else nil
+	if placeCharacter == nil or not placeCharacter(player, character) then
+		local spawnPoint = spawnPoints[(spawnIndex - 1) % #spawnPoints + 1]
+		character:PivotTo(spawnPoint.CFrame + Vector3.new(0, SPAWN_HEIGHT, 0))
+	end
 
 	if matchPhase == "Countdown" or matchPhase == "Intermission" then
 		root.Anchored = true
@@ -600,6 +606,11 @@ function Module.startMatch(mode: ArenaMode, players: { Player }): boolean
 	if not Module.isVenueFree() then
 		return false
 	end
+	local rulesId = mode.RulesId or mode.EndCondition
+	local rulesFactory = rulesFactories[rulesId]
+	if rulesFactory == nil then
+		error(`Arena Mode "{mode.Id}" names unknown rules "{rulesId}"`)
+	end
 
 	local session = SessionService.createSession({ Capacity = mode.MaxPlayers })
 	local trove = Trove.new()
@@ -629,14 +640,18 @@ function Module.startMatch(mode: ArenaMode, players: { Player }): boolean
 	local context: ModeTypes.MatchContext = {
 		Session = session,
 		Mode = mode,
+		Players = table.clone(players),
 		TokenArea = tokenArea,
 		GetTeam = function(player: Player)
 			return teams[player]
 		end,
 		FinishMatch = finishMatch,
 		EndRound = endRound,
+		Eliminate = function(player: Player, killer: Player?, assists: { Player }?)
+			return Module.eliminate(player, killer, assists)
+		end,
 	}
-	matchRules = rulesFactories[mode.EndCondition](context)
+	matchRules = rulesFactory(context)
 
 	for _, player in players do
 		QueueService.endReservation(player)

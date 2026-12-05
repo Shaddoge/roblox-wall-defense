@@ -2,68 +2,36 @@
 
 --[[
 	Ball motion in a Court's local space: a circle that moves in straight lines
-	in X and Z only inside a rectangle of four sides and ricochets off them
-	(slowing toward its base speed at each bounce if a strike sped it up and a
-	loss is configured). What it does at a side is set per Panel (see Panel).
-	Positions are Vector2s with X as the Court's X and Y as its Z. The Far side
-	has the smaller Z, so a Player facing it looks along -Z.
-
-	stepPolygon is the same rule for any convex Arena (see Polygon), the 2-Player
-	rectangle included as a 4-sided one. The Courts still run step until they
-	are built from an ArenaLayout.
+	in X and Z only inside a convex Arena of any number of sides (see Polygon)
+	and ricochets off them (slowing toward its base speed at each bounce if a
+	strike sped it up and a loss is configured). What it does at a side is set
+	per Panel (see Panel). Positions are Vector2s with X as the Court's X and Y
+	as its Z. ArenaLayout's sides map onto a Polygon one to one, the 2-Player
+	rectangle included as a 4-sided one.
 
 	Pure data and math, with no Instances or globals, so the server's Court and
 	the client's visual ball run the same rule. The height is the caller's.
 ]]
 
-export type Wall = "Left" | "Right" | "Far" | "Near"
-
 --[[
 	What the ball does when it reaches a Panel. Reflect: ricochets. Wall:
 	ricochets too, but the event is a WallHit, for a wall that a Player owns.
 	Miss: the ball passes the line and the event is a Miss once the whole ball
-	is behind the wall (its center a radius past the side's Back face), where it
+	is behind the wall (its center a radius past the side's Depth), where it
 	stops.
 ]]
 export type PanelBehavior = "Reflect" | "Wall" | "Miss"
 
 --[[
-	A section of a side, from Min to Max along it (X for Far and Near, Z for
-	Left and Right, in Court space; studs from Start for a Segment), with its
-	own behavior. A Wall a Player owns
-	can be one Panel across its whole length or several side by side, and a
-	Panel that breaks becomes a Miss while its neighbors keep reflecting.
+	A section of a side, from Min to Max in studs from the side's Start, with
+	its own behavior. A Wall a Player owns can be one Panel across its whole
+	length or several side by side, and a Panel that breaks becomes a Miss
+	while its neighbors keep reflecting.
 ]]
 export type Panel = {
 	Min: number,
 	Max: number,
 	Behavior: PanelBehavior,
-}
-
---[[
-	One side of the Court: the face the ball touches, the face behind it, and
-	its Panels. Panels run from the smallest coordinate up, touching, and
-	together cover every place the ball's center can reach along the side.
-]]
-export type Side = {
-	-- Where the ball touches the side, on the axis across it
-	Inner: number,
-	-- A ball is behind the side, and through a gap in it, once its whole body
-	-- is past this line
-	Back: number,
-	Panels: { Panel },
-}
-
---[[
-	The four sides of the Court, which is always a rectangle: Far is the
-	smallest Z, Near the largest, Left the smallest X, Right the largest. The
-	ball's radius is applied inside step.
-]]
-export type Bounds = {
-	Far: Side,
-	Near: Side,
-	Left: Side,
-	Right: Side,
 }
 
 export type State = {
@@ -85,19 +53,6 @@ export type Rules = {
 }
 
 export type EventKind = "Bounce" | "WallHit" | "Miss"
-
-export type Event = {
-	Kind: EventKind,
-	Wall: Wall,
-	-- Which of the side's Panels the ball touched, counting from 1 at the
-	-- smallest coordinate along the side
-	Panel: number,
-	-- Seconds into the step at which the ball touched the wall
-	Time: number,
-	Position: Vector2,
-	-- After the event; zero for a Miss
-	Velocity: Vector2,
-}
 
 --[[
 	One side of a Polygon: the line the ball touches, from Start to End, with
@@ -121,12 +76,11 @@ export type Segment = {
 
 --[[
 	A convex Arena of any number of sides, in order around it, each Segment's
-	End being the next one's Start. ArenaLayout's sides map to it one to one,
-	in the same order.
+	End being the next one's Start.
 ]]
 export type Polygon = { Segment }
 
-export type PolygonEvent = {
+export type Event = {
 	Kind: EventKind,
 	-- The Segment's index in the Polygon
 	Side: number,
@@ -166,10 +120,6 @@ local LINE_SLACK = 1e-4
 local GEOMETRY_SLACK = 1e-3
 
 local NO_EVENTS: { Event } = table.freeze({})
-local NO_POLYGON_EVENTS: { PolygonEvent } = table.freeze({})
-
--- The order in which sides are checked when more than one could apply
-local WALLS_BY_PRIORITY: { Wall } = { "Far", "Near", "Left", "Right" }
 
 local Module = {}
 
@@ -194,66 +144,6 @@ local function toVelocity(direction: Vector2, speed: number): Vector2?
 	return direction.Unit * speed
 end
 
--- Time until the ball's center reaches the wall it is moving toward
-local function timeToWall(position: number, velocity: number, low: number, high: number): number
-	if velocity > 0 then
-		return math.max((high - position) / velocity, 0)
-	elseif velocity < 0 then
-		return math.max((low - position) / velocity, 0)
-	end
-	return math.huge
-end
-
---[[
-	The side of the bounds for a wall.
-]]
-function Module.getSide(bounds: Bounds, wall: Wall): Side
-	if wall == "Far" then
-		return bounds.Far
-	elseif wall == "Near" then
-		return bounds.Near
-	elseif wall == "Left" then
-		return bounds.Left
-	end
-	return bounds.Right
-end
-
--- Left and Right are crossed along X, Far and Near along Z (a Vector2's Y)
-local function isAcrossX(wall: Wall): boolean
-	return wall == "Left" or wall == "Right"
-end
-
--- Which way is out of the Court on the axis across the wall
-local function getOutwardSign(wall: Wall): number
-	return if wall == "Far" or wall == "Left" then -1 else 1
-end
-
-local function getAcross(wall: Wall, vector: Vector2): number
-	return if isAcrossX(wall) then vector.X else vector.Y
-end
-
-local function getAlong(wall: Wall, vector: Vector2): number
-	return if isAcrossX(wall) then vector.Y else vector.X
-end
-
-local function toVector(wall: Wall, across: number, along: number): Vector2
-	return if isAcrossX(wall) then Vector2.new(across, along) else Vector2.new(along, across)
-end
-
--- Where the ball's center is when it touches the wall
-local function getTouchLine(bounds: Bounds, wall: Wall, radius: number): number
-	return Module.getSide(bounds, wall).Inner - getOutwardSign(wall) * radius
-end
-
--- The range along a wall that the ball's center can reach, between the touch
--- lines of the two sides that cross it
-local function getReach(bounds: Bounds, wall: Wall, radius: number): (number, number)
-	if isAcrossX(wall) then
-		return bounds.Far.Inner + radius, bounds.Near.Inner - radius
-	end
-	return bounds.Left.Inner + radius, bounds.Right.Inner - radius
-end
-
 -- The Panel the ball's center is over; one that touches it, else the nearest
 local function findPanel(panels: { Panel }, along: number): number
 	local nearest = 1
@@ -269,26 +159,7 @@ local function findPanel(panels: { Panel }, along: number): number
 	return nearest
 end
 
--- The wall the ball is in the gap of: at or past the line where it first
--- touches the wall, over a Panel that is a Miss, and not heading back into the
--- Court from exactly that line, which is where a ricochet leaves it. A ball
--- placed on the line of a solid Panel is not in a gap, so it ricochets
-local function getGapWall(position: Vector2, velocity: Vector2, bounds: Bounds, radius: number): Wall?
-	for index = 1, #WALLS_BY_PRIORITY do
-		local wall = WALLS_BY_PRIORITY[index]
-		local sign = getOutwardSign(wall)
-		local pastTouch = sign * (getAcross(wall, position) - getTouchLine(bounds, wall, radius))
-		if pastTouch > 0 or (pastTouch == 0 and sign * getAcross(wall, velocity) > 0) then
-			local panels = Module.getSide(bounds, wall).Panels
-			if panels[findPanel(panels, getAlong(wall, position))].Behavior == "Miss" then
-				return wall
-			end
-		end
-	end
-	return nil
-end
-
--- sideName reads as "the <sideName>" in errors: "Far side", "side 3"
+-- sideName reads as "the <sideName>" in errors: "side 3"
 local function validatePanels(panels: { Panel }, sideName: string, reachLow: number, reachHigh: number)
 	if #panels == 0 then
 		error(`The {sideName} needs at least one Panel`)
@@ -317,72 +188,6 @@ end
 ]]
 function Module.fullWidthPanels(min: number, max: number, behavior: PanelBehavior): { Panel }
 	return { { Min = min, Max = max, Behavior = behavior } }
-end
-
---[[
-	A copy of the bounds that shares nothing with the original, Panels included,
-	so a later change to one never reaches the other.
-]]
-function Module.copyBounds(bounds: Bounds): Bounds
-	local function copySide(side: Side): Side
-		local panels: { Panel } = {}
-		for index, panel in side.Panels do
-			panels[index] = table.clone(panel)
-		end
-		return { Inner = side.Inner, Back = side.Back, Panels = panels }
-	end
-
-	return {
-		Far = copySide(bounds.Far),
-		Near = copySide(bounds.Near),
-		Left = copySide(bounds.Left),
-		Right = copySide(bounds.Right),
-	}
-end
-
---[[
-	Gives one Panel of the side (counting from 1 at the smallest coordinate)
-	this behavior. Returns false and changes nothing if the side has no such
-	Panel.
-]]
-function Module.setPanelBehavior(bounds: Bounds, wall: Wall, index: number, behavior: PanelBehavior): boolean
-	local panel = Module.getSide(bounds, wall).Panels[index]
-	if panel == nil then
-		return false
-	end
-	panel.Behavior = behavior
-	return true
-end
-
---[[
-	Errors if the Court cannot hold a ball of this radius, or its sides' Panels
-	are malformed. Call once when building a Court, so a bad model fails at
-	setup instead of mid-rally.
-]]
-function Module.validateBounds(bounds: Bounds, radius: number)
-	if not isPositiveFinite(radius) then
-		error(`Ball radius must be a positive finite number, got {radius}`)
-	end
-
-	local isWideEnough = bounds.Right.Inner - bounds.Left.Inner > radius * 2
-	local isLongEnough = bounds.Near.Inner - bounds.Far.Inner > radius * 2
-	if not (isWideEnough and isLongEnough) then
-		error("Court bounds must be larger than the ball's diameter on both axes")
-	end
-	-- A back face before its inner face, or a NaN, would make the ball finish a Miss in front of the wall
-	local isBehind = bounds.Far.Back <= bounds.Far.Inner
-		and bounds.Left.Back <= bounds.Left.Inner
-		and bounds.Near.Back >= bounds.Near.Inner
-		and bounds.Right.Back >= bounds.Right.Inner
-	if not isBehind then
-		error("The sides' back faces must lie behind their inner faces")
-	end
-
-	for index = 1, #WALLS_BY_PRIORITY do
-		local wall = WALLS_BY_PRIORITY[index]
-		local reachLow, reachHigh = getReach(bounds, wall, radius)
-		validatePanels(Module.getSide(bounds, wall).Panels, `{wall} side`, reachLow, reachHigh)
-	end
 end
 
 --[[
@@ -437,239 +242,6 @@ local function slowAfterBounce(velocity: Vector2, rules: Rules): Vector2
 	return velocity * (math.max(speed - rules.BounceSpeedLoss, rules.Speed) / speed)
 end
 
---[[
-	Moves the ball forward by dt seconds in place and returns what it touched,
-	in order. A ricochet flips the velocity component across the wall; a ball
-	above rules.Speed also slows by rules.BounceSpeedLoss, once per bounce
-	(a corner counts once). Between bounces the speed is constant, so a course
-	is a straight line. The ball never ends a step outside the bounds, however
-	large dt is. At a side the Panel under the ball's center decides: it
-	ricochets (Reflect, or WallHit for a Wall) or, for a Miss, lets the ball
-	through the gap in a straight line, ignoring the other sides and held over
-	the Panel it entered by. The Miss is reported, and the ball stopped, once its
-	center is a radius past the side's Back face, so calling step again changes
-	nothing until it is launched again. A ball sent back from inside the gap
-	runs to the line and rejoins the Court.
-
-	A ball in a corner touches two sides at once, and the pair gives at most one
-	WallHit or Miss. If either side is a Miss the ball enters that gap (Far or
-	Near before Left or Right when both are), and the other side, if it is not
-	a Miss, still bounces it first. Otherwise both sides ricochet it, and if
-	both are Walls the one the ball struck harder (the larger speed across it,
-	Far or Near on a tie) takes the WallHit and the other reports a Bounce.
-	Events are listed X side first, then Z side.
-]]
-function Module.step(state: State, dt: number, bounds: Bounds, rules: Rules): { Event }
-	if not isFinite(dt) or dt < 0 then
-		error(`Step time must be a finite number of at least 0, got {dt}`)
-	end
-
-	local radius = rules.Radius
-	local minX = bounds.Left.Inner + radius
-	local maxX = bounds.Right.Inner - radius
-	local farZ = bounds.Far.Inner + radius
-	local nearZ = bounds.Near.Inner - radius
-
-	local events: { Event }? = nil
-	local remaining = dt
-	local elapsed = 0
-
-	for _ = 1, MAX_EVENTS_PER_STEP do
-		local position = state.Position
-		local velocity = state.Velocity
-
-		-- Past the line of a broken Panel, the ball is on its way through the gap
-		local gapWall = getGapWall(position, velocity, bounds, radius)
-		if gapWall ~= nil then
-			local side = Module.getSide(bounds, gapWall)
-			local sign = getOutwardSign(gapWall)
-			local panelIndex = findPanel(side.Panels, getAlong(gapWall, position))
-			local panel = side.Panels[panelIndex]
-			local touchLine = getTouchLine(bounds, gapWall, radius)
-			local passLine = side.Back + sign * radius
-			local acrossVelocity = getAcross(gapWall, velocity)
-			if acrossVelocity == 0 then
-				return events or NO_EVENTS
-			end
-
-			-- Outward the ball runs until it has wholly passed the line; a ball
-			-- sent back inward runs to the line and rejoins the Court
-			local isOutward = sign * acrossVelocity > 0
-			local targetLine = if isOutward then passLine else touchLine
-			local acrossPosition = getAcross(gapWall, position)
-			local timeToTarget = math.max((targetLine - acrossPosition) / acrossVelocity, 0)
-			local travel = math.min(timeToTarget, remaining)
-
-			-- Held over the Panel it entered by, so the Miss names an open Panel,
-			-- and just inside the crossing sides, so the ball is not also in
-			-- their gap. The range is clamped by hand because it can be empty
-			local reachLow, reachHigh = getReach(bounds, gapWall, radius)
-			local low = math.max(panel.Min + PANEL_EDGE_SLACK, reachLow + PANEL_EDGE_SLACK)
-			local high = math.min(panel.Max - PANEL_EDGE_SLACK, reachHigh - PANEL_EDGE_SLACK)
-			local along =
-				math.min(math.max(getAlong(gapWall, position) + getAlong(gapWall, velocity) * travel, low), high)
-
-			if timeToTarget > remaining then
-				state.Position = toVector(gapWall, acrossPosition + acrossVelocity * remaining, along)
-				return events or NO_EVENTS
-			end
-
-			remaining -= timeToTarget
-			elapsed += timeToTarget
-			if isOutward then
-				local missEvents = events or {}
-				events = missEvents
-				state.Position = toVector(gapWall, passLine, along)
-				state.Velocity = Vector2.zero
-				table.insert(missEvents, {
-					Kind = "Miss",
-					Wall = gapWall,
-					Panel = panelIndex,
-					Time = elapsed,
-					Position = state.Position,
-					Velocity = Vector2.zero,
-				})
-				return missEvents
-			end
-			state.Position = toVector(gapWall, touchLine, along)
-			continue
-		end
-
-		local timeToX = timeToWall(position.X, velocity.X, minX, maxX)
-		local timeToZ = timeToWall(position.Y, velocity.Y, farZ, nearZ)
-		local timeToHit = math.min(timeToX, timeToZ)
-
-		-- Held inside the touch lines, so rounding never leaves the ball a hair
-		-- past one, which would read as a gap
-		if timeToHit > remaining then
-			local moved = position + velocity * remaining
-			state.Position = Vector2.new(math.clamp(moved.X, minX, maxX), math.clamp(moved.Y, farZ, nearZ))
-			return events or NO_EVENTS
-		end
-
-		remaining -= timeToHit
-		elapsed += timeToHit
-
-		-- Snapped to the wall so rounding never carries the ball past it
-		local x = math.clamp(position.X + velocity.X * timeToHit, minX, maxX)
-		local z = math.clamp(position.Y + velocity.Y * timeToHit, farZ, nearZ)
-		local xWall: Wall? = nil
-		local zWall: Wall? = nil
-		if timeToX <= timeToHit + CORNER_TIME_SECONDS then
-			xWall = if velocity.X > 0 then "Right" else "Left"
-			x = if velocity.X > 0 then maxX else minX
-		end
-		if timeToZ <= timeToHit + CORNER_TIME_SECONDS then
-			zWall = if velocity.Y > 0 then "Near" else "Far"
-			z = if velocity.Y > 0 then nearZ else farZ
-		end
-
-		-- x and z are already clamped to the sides, so a corner is the outer Panel
-		local xPanel = 0
-		local xBehavior: PanelBehavior = "Reflect"
-		if xWall ~= nil then
-			local panels = Module.getSide(bounds, xWall).Panels
-			xPanel = findPanel(panels, z)
-			xBehavior = panels[xPanel].Behavior
-		end
-		local zPanel = 0
-		local zBehavior: PanelBehavior = "Reflect"
-		if zWall ~= nil then
-			local panels = Module.getSide(bounds, zWall).Panels
-			zPanel = findPanel(panels, x)
-			zBehavior = panels[zPanel].Behavior
-		end
-
-		local newPosition = Vector2.new(x, z)
-		local newVelocityX = velocity.X
-		local newVelocityZ = velocity.Y
-		local hitEvents = events or {}
-		events = hitEvents
-
-		local isXMiss = xWall ~= nil and xBehavior == "Miss"
-		local isZMiss = zWall ~= nil and zBehavior == "Miss"
-		if isXMiss or isZMiss then
-			-- The other side of a corner still bounced the ball before it entered the gap
-			local bounceWall: Wall? = nil
-			local bouncePanel = 0
-			if isZMiss then
-				if xWall ~= nil and not isXMiss then
-					bounceWall = xWall
-					bouncePanel = xPanel
-					newVelocityX = -velocity.X
-				end
-			elseif zWall ~= nil then
-				bounceWall = zWall
-				bouncePanel = zPanel
-				newVelocityZ = -velocity.Y
-			end
-
-			local enteringVelocity = velocity
-			if bounceWall ~= nil then
-				enteringVelocity = slowAfterBounce(Vector2.new(newVelocityX, newVelocityZ), rules)
-				table.insert(hitEvents, {
-					Kind = "Bounce",
-					Wall = bounceWall,
-					Panel = bouncePanel,
-					Time = elapsed,
-					Position = newPosition,
-					Velocity = enteringVelocity,
-				})
-			end
-			-- The next pass of this loop carries the ball through the gap
-			state.Position = newPosition
-			state.Velocity = enteringVelocity
-			continue
-		end
-
-		local xKind: EventKind = if xBehavior == "Wall" then "WallHit" else "Bounce"
-		local zKind: EventKind = if zBehavior == "Wall" then "WallHit" else "Bounce"
-		if xWall ~= nil and zWall ~= nil and xKind == "WallHit" and zKind == "WallHit" then
-			-- One corner is one hit, on the wall the ball struck harder
-			if math.abs(velocity.X) > math.abs(velocity.Y) then
-				zKind = "Bounce"
-			else
-				xKind = "Bounce"
-			end
-		end
-
-		if xWall ~= nil then
-			newVelocityX = -velocity.X
-		end
-		if zWall ~= nil then
-			newVelocityZ = -velocity.Y
-		end
-		local newVelocity = slowAfterBounce(Vector2.new(newVelocityX, newVelocityZ), rules)
-		if xWall ~= nil then
-			table.insert(hitEvents, {
-				Kind = xKind,
-				Wall = xWall,
-				Panel = xPanel,
-				Time = elapsed,
-				Position = newPosition,
-				Velocity = newVelocity,
-			})
-		end
-		if zWall ~= nil then
-			table.insert(hitEvents, {
-				Kind = zKind,
-				Wall = zWall,
-				Panel = zPanel,
-				Time = elapsed,
-				Position = newPosition,
-				Velocity = newVelocity,
-			})
-		end
-
-		state.Position = newPosition
-		state.Velocity = newVelocity
-	end
-
-	return events or NO_EVENTS
-end
-
--- Polygon rule
-
 local function isFiniteVector(vector: Vector2): boolean
 	return isFinite(vector.X) and isFinite(vector.Y)
 end
@@ -715,10 +287,12 @@ local function keepInside(polygon: Polygon, point: Vector2, radius: number): Vec
 	return inside
 end
 
--- The Segment the ball is in the gap of, as getGapWall for the rectangle. Past
--- two lines at once (only possible outside a corner), the one it is deeper
--- past is the gap it entered by; on two lines at once, the one it leaves
--- faster, then the lower index, as stepPolygon chooses at a corner
+-- The Segment the ball is in the gap of: at or past its touch line, over a
+-- Miss Panel, and not heading back in from exactly that line, which is where
+-- a ricochet leaves it. Past two lines at once (only possible outside a
+-- corner), the one it is deeper past is the gap it entered by; on two lines
+-- at once, the one it leaves faster, then the lower index, as step chooses at
+-- a corner
 local function getGapSide(position: Vector2, velocity: Vector2, polygon: Polygon, radius: number): number?
 	local gapSide: number? = nil
 	local gapDepth = 0
@@ -768,7 +342,8 @@ end
 --[[
 	Errors if the Polygon is not a closed, convex ring with unit normals
 	pointing inward, cannot hold a ball of this radius along every side, or has
-	malformed Panels. Call once when building a Court, as validateBounds.
+	malformed Panels. Call once when building a Court, so a bad model fails at
+	setup instead of mid-rally.
 ]]
 function Module.validatePolygon(polygon: Polygon, radius: number)
 	if not isPositiveFinite(radius) then
@@ -830,7 +405,7 @@ end
 
 --[[
 	A copy of the Polygon that shares nothing with the original, Panels
-	included, as copyBounds.
+	included, so a later change to one never reaches the other.
 ]]
 function Module.copyPolygon(polygon: Polygon): Polygon
 	local copy: Polygon = table.create(#polygon)
@@ -851,7 +426,7 @@ end
 	behavior. Returns false and changes nothing if there is no such side or
 	Panel.
 ]]
-function Module.setPolygonPanelBehavior(polygon: Polygon, side: number, index: number, behavior: PanelBehavior): boolean
+function Module.setPanelBehavior(polygon: Polygon, side: number, index: number, behavior: PanelBehavior): boolean
 	local segment = polygon[side]
 	local panel = if segment ~= nil then segment.Panels[index] else nil
 	if panel == nil then
@@ -863,10 +438,17 @@ end
 
 --[[
 	Moves the ball forward by dt seconds in place and returns what it touched,
-	in order, as step does for the rectangle, for any convex Polygon. A
-	ricochet mirrors the velocity across the side's Normal. Gaps, Misses, the
-	ball's stop after a Miss, the return from a gap and the bounce slowdown
-	work as in step, and on a rectangle the two give the same course.
+	in order. A ricochet mirrors the velocity across the side's Normal; a ball
+	above rules.Speed also slows by rules.BounceSpeedLoss, once per bounce (a
+	corner counts once). Between bounces the speed is constant, so a course is
+	a straight line. The ball never ends a step outside the Polygon, however
+	large dt is. At a side the Panel under the ball's center decides: it
+	ricochets (Reflect, or WallHit for a Wall) or, for a Miss, lets the ball
+	through the gap in a straight line, ignoring the other sides and held over
+	the Panel it entered by. The Miss is reported, and the ball stopped, once
+	its center is a radius past the side's Depth, so calling step again
+	changes nothing until it is launched again. A ball sent back from inside
+	the gap runs to the line and rejoins the Arena.
 
 	At a corner the sides the ball reaches mirror it one after another, the one
 	it closes on fastest first, each only if the ball still heads into it; on
@@ -875,17 +457,16 @@ end
 	that gap (the one it leaves fastest), and every side that mirrored it
 	reports a Bounce. Otherwise a side with a Wall Panel that mirrored it
 	reports a WallHit, and when several did, only the one it closed on fastest
-	does. Ties go to the lower index; the rectangle rule breaks them by naming
-	Far and Near first instead, which only matters for a corner between two
-	Walls or two gaps, which no Layout has.
+	does. Ties go to the lower index, which only matters for a corner between
+	two Walls or two gaps, which no Layout has.
 ]]
-function Module.stepPolygon(state: State, dt: number, polygon: Polygon, rules: Rules): { PolygonEvent }
+function Module.step(state: State, dt: number, polygon: Polygon, rules: Rules): { Event }
 	if not isFinite(dt) or dt < 0 then
 		error(`Step time must be a finite number of at least 0, got {dt}`)
 	end
 
 	local radius = rules.Radius
-	local events: { PolygonEvent }? = nil
+	local events: { Event }? = nil
 	local remaining = dt
 	local elapsed = 0
 
@@ -900,7 +481,7 @@ function Module.stepPolygon(state: State, dt: number, polygon: Polygon, rules: R
 			local panel = segment.Panels[panelIndex]
 			local acrossVelocity = velocity:Dot(segment.Normal)
 			if acrossVelocity == 0 then
-				return events or NO_POLYGON_EVENTS
+				return events or NO_EVENTS
 			end
 
 			local isOutward = acrossVelocity < 0
@@ -911,7 +492,7 @@ function Module.stepPolygon(state: State, dt: number, polygon: Polygon, rules: R
 			local travel = math.min(timeToTarget, remaining)
 
 			-- Held over the Panel it entered by and just inside the neighbors'
-			-- touch lines, as in step
+			-- touch lines
 			local reachLow, reachHigh = getSegmentReach(polygon, gapSide, radius)
 			local low = math.max(panel.Min, reachLow) + PANEL_EDGE_SLACK
 			local high = math.min(panel.Max, reachHigh) - PANEL_EDGE_SLACK
@@ -920,7 +501,7 @@ function Module.stepPolygon(state: State, dt: number, polygon: Polygon, rules: R
 
 			if timeToTarget > remaining then
 				state.Position = toSegmentPoint(segment, along, height + acrossVelocity * remaining)
-				return events or NO_POLYGON_EVENTS
+				return events or NO_EVENTS
 			end
 
 			remaining -= timeToTarget
@@ -954,7 +535,7 @@ function Module.stepPolygon(state: State, dt: number, polygon: Polygon, rules: R
 
 		if timeToHit > remaining then
 			state.Position = keepInside(polygon, position + velocity * remaining, radius)
-			return events or NO_POLYGON_EVENTS
+			return events or NO_EVENTS
 		end
 
 		remaining -= timeToHit
@@ -1043,7 +624,7 @@ function Module.stepPolygon(state: State, dt: number, polygon: Polygon, rules: R
 		state.Velocity = newVelocity
 	end
 
-	return events or NO_POLYGON_EVENTS
+	return events or NO_EVENTS
 end
 
 return Module

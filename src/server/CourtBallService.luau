@@ -43,12 +43,12 @@ local function sendEvent(
 	kind: CourtBallMessage.EventKind,
 	position: Vector2,
 	velocity: Vector2,
-	wall: Court.TerritoryId?,
+	side: number?,
 	panel: number?
 )
 	local message: CourtBallMessage.Event = {
 		Kind = kind,
-		Wall = wall,
+		Side = side,
 		Panel = panel,
 		Position = position,
 		Velocity = velocity,
@@ -65,7 +65,8 @@ local function sendSync(player: Player, court: Court.Court)
 		Model = court.Model,
 		Aim = court:GetAimRule(player),
 		FloorTop = snapshot.FloorTop,
-		Bounds = snapshot.Bounds,
+		Polygon = snapshot.Polygon,
+		Territories = snapshot.Territories,
 		Position = snapshot.Position,
 		Velocity = snapshot.Velocity,
 		Time = workspace:GetServerTimeNow(),
@@ -95,13 +96,18 @@ local function subscribe(player: Player, court: Court.Court)
 		sendEvent(player, "Strike", position, velocity)
 	end)
 	trove:Connect(court.BallEvent, function(event)
-		sendEvent(player, event.Kind, event.Position, event.Velocity)
+		-- Only a WallHit names its place, which the client flashes
+		if event.Kind == "WallHit" then
+			sendEvent(player, event.Kind, event.Position, event.Velocity, event.Side, event.Panel)
+		else
+			sendEvent(player, event.Kind, event.Position, event.Velocity)
+		end
 	end)
 	trove:Connect(court.BallStopped, function(position: Vector2)
 		sendEvent(player, "Stop", position, Vector2.zero)
 	end)
-	trove:Connect(court.WallBroken, function(id, panel)
-		sendEvent(player, "WallBroken", Vector2.zero, Vector2.zero, id, panel)
+	trove:Connect(court.WallBroken, function(side: number, panel: number)
+		sendEvent(player, "WallBroken", Vector2.zero, Vector2.zero, side, panel)
 	end)
 
 	sendSync(player, court)

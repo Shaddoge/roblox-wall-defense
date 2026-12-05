@@ -108,7 +108,8 @@ function Module.nearMiss(player: Player, secondsToMiss: number)
 	local court, root = getCourtAndRoot(player)
 	local playerPosition = court:ToCourtPosition(root.Position)
 	local config = WallDefenseConfig.Ball
-	local nearZ = court._Bounds.Near.Inner - config.Radius
+	-- The Solo Court's side 1 is its near wall, a line of constant Z
+	local nearZ = court._Polygon[1].Start.Y - config.Radius
 	local start = Vector2.new(playerPosition.X, nearZ - config.Speed * secondsToMiss)
 	setBall(court, start, Vector2.new(0, config.Speed))
 	watch(court)

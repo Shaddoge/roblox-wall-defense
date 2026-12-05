@@ -91,9 +91,9 @@ One shared ball per Court, reflecting off neutral walls. Placeholder Parts only 
 | Court | Milestone | State |
 | --- | --- | --- |
 | Rectangular solo court: side walls, far return wall, near defensive wall, player spawn, ball spawn, reset boundary | 0.1 | Proposed |
-| Symmetric two-player court, opposite territories | 0.2 | Proposed |
-| Breakthrough two-player court: the duel court with three Panels per end wall and a Danger Zone behind each | 0.3 | Proposed |
-| Square four-player arena | 0.4 | Proposed |
+| Symmetric two-player court, opposite territories | 0.2 | Replaced in 0.4 by the generated 2-Player Layout |
+| Breakthrough two-player court: the duel court with three Panels per end wall and a Danger Zone behind each | 0.3 | Replaced in 0.4: any Layout, three Panels per Wall |
+| Square four-player arena | 0.4 | Replaced by the generated Layouts (2 to 8 Participants), built since 0.4 step 4 |
 | Three-player layout | 0.4 | Experimental |
 | Six and eight players, separated goal zones, adjacent-shot fairness, five and seven players | 0.6 | Experimental |
 

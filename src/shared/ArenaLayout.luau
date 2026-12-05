@@ -240,6 +240,23 @@ function Module.generate(config: LayoutConfig): Layout
 end
 
 --[[
+	Where a side splits into `count` equal Panels: count + 1 distances in studs
+	from its Start, from 0 to its Length. The Court's Panels and the builder's
+	Panel parts both come from this, so they always line up.
+]]
+function Module.panelEdges(side: Side, count: number): { number }
+	if count ~= count or count < 1 or count % 1 ~= 0 then
+		error(`Arena Layout Panel count must be a whole number of at least 1, got {count}`)
+	end
+
+	local edges = table.create(count + 1)
+	for index = 0, count do
+		table.insert(edges, side.Length * index / count)
+	end
+	return edges
+end
+
+--[[
 	The footprint of a side drawn as a solid wall of the given thickness standing
 	outside the side's line, so the ball's reflecting face is the Layout's own
 	line. Returns the middle of the footprint and its length along the side. Each

@@ -16,6 +16,7 @@ export type CameraShakeProfile = {
 }
 
 local ArenaLayout = require(script.Parent.ArenaLayout)
+local ArenaModes = require(script.Parent.ArenaModes)
 
 export type TestMatchMode = "ClassicDefense" | "Breakthrough"
 
@@ -146,6 +147,8 @@ export type WallDefenseConfig = {
 	Breakthrough: {
 		-- Hits each Panel takes before it breaks; above 1 is experimental
 		HitsPerPanel: number,
+		-- Panels side by side across each Wall, each an equal share of its width
+		PanelsPerWall: number,
 	},
 	-- The Layouts a Match contracts through (see ArenaLayout)
 	Arena: {
@@ -167,15 +170,14 @@ export type WallDefenseConfig = {
 	TestMatch: {
 		-- Studio-only Test Match harness; needs Practice, which it pairs from
 		Enabled: boolean,
-		-- Which Court and rules the Test Match plays
+		-- Which rules the Test Match plays
 		Mode: TestMatchMode,
-		-- Players per Match, 2 to 4: 2 plays the mode's own Court, 3 and 4 the
-		-- FFA Court (with a side that is neutral from the start at 3)
+		-- Players per Match, 2 to 8; it plays on the Arena Layout for that count
 		Players: number,
-		CountdownSeconds: number,
-		-- How long the Result stands before the rematch starts
-		ResultSeconds: number,
 	},
+	-- The Arena Modes a Wall Defense Match runs as through ArenaService. Not in
+	-- the Mode Vote (ArenaModes.Modes): only the Test Match starts them.
+	ArenaModes: { [TestMatchMode]: ArenaModes.ArenaMode },
 	-- What a Court's participants see and feel (see CourtFeedback, CameraShake).
 	-- Display only: nothing here changes a rule.
 	Feedback: {
@@ -270,6 +272,7 @@ local Module: WallDefenseConfig = {
 	},
 	Breakthrough = {
 		HitsPerPanel = 1,
+		PanelsPerWall = 3,
 	},
 	Arena = {
 		WallHeightStuds = 12,
@@ -343,8 +346,32 @@ local Module: WallDefenseConfig = {
 		Enabled = true,
 		Mode = "Breakthrough",
 		Players = 2,
-		CountdownSeconds = 3,
-		ResultSeconds = 4,
+	},
+	-- SpeedUpSeconds stays empty until Speed Tiers replace ArenaService's
+	-- walk-speed reaction, since movement must be the same for everyone.
+	ArenaModes = {
+		ClassicDefense = {
+			Id = "ClassicDefense",
+			DisplayName = "Classic Defense",
+			MinPlayers = 2,
+			MaxPlayers = 8,
+			TeamSize = 1,
+			EndCondition = "LastStanding",
+			RulesId = "WallDefense",
+			MatchSeconds = 300,
+			SpeedUpSeconds = {},
+		},
+		Breakthrough = {
+			Id = "Breakthrough",
+			DisplayName = "Breakthrough",
+			MinPlayers = 2,
+			MaxPlayers = 8,
+			TeamSize = 1,
+			EndCondition = "LastStanding",
+			RulesId = "WallDefense",
+			MatchSeconds = 300,
+			SpeedUpSeconds = {},
+		},
 	},
 	Feedback = {
 		HitFlash = {
@@ -457,11 +484,20 @@ for index, layoutConfig in Module.Arena.Layouts do
 		error(`Wall Defense Arena Layouts[{index}] must be for {index + 1} Participants`)
 	end
 end
-if Module.TestMatch.Players ~= 2 and Module.TestMatch.Players ~= 3 and Module.TestMatch.Players ~= 4 then
-	error(`Wall Defense TestMatch Players must be 2, 3 or 4, got {Module.TestMatch.Players}`)
+local maxTestPlayers = #Module.Arena.Layouts + 1
+local testPlayers = Module.TestMatch.Players
+-- testPlayers % 1 ~= 0 also catches NaN
+if testPlayers % 1 ~= 0 or testPlayers < 2 or testPlayers > maxTestPlayers then
+	error(`Wall Defense TestMatch Players must be a whole number from 2 to {maxTestPlayers}, got {testPlayers}`)
 end
-requirePositive(Module.TestMatch.CountdownSeconds, "TestMatch CountdownSeconds")
-requirePositive(Module.TestMatch.ResultSeconds, "TestMatch ResultSeconds")
+for modeName, mode in Module.ArenaModes do
+	if mode.Id ~= modeName then
+		error(`Wall Defense ArenaModes.{modeName} must have the Id "{modeName}", got "{mode.Id}"`)
+	end
+	if mode.MaxPlayers > maxTestPlayers then
+		error(`Wall Defense ArenaModes.{modeName} MaxPlayers must be at most {maxTestPlayers}`)
+	end
+end
 requirePositive(Module.ClassicDefense.Lives, "ClassicDefense Lives")
 if Module.ClassicDefense.Lives % 1 ~= 0 then
 	error(`Wall Defense ClassicDefense Lives must be a whole number, got {Module.ClassicDefense.Lives}`)
@@ -470,6 +506,10 @@ requirePositive(Module.ClassicDefense.WallLowerSeconds, "ClassicDefense WallLowe
 requirePositive(Module.Breakthrough.HitsPerPanel, "Breakthrough HitsPerPanel")
 if Module.Breakthrough.HitsPerPanel % 1 ~= 0 then
 	error(`Wall Defense Breakthrough HitsPerPanel must be a whole number, got {Module.Breakthrough.HitsPerPanel}`)
+end
+requirePositive(Module.Breakthrough.PanelsPerWall, "Breakthrough PanelsPerWall")
+if Module.Breakthrough.PanelsPerWall % 1 ~= 0 then
+	error(`Wall Defense Breakthrough PanelsPerWall must be a whole number, got {Module.Breakthrough.PanelsPerWall}`)
 end
 if Module.TestMatch.Mode ~= "ClassicDefense" and Module.TestMatch.Mode ~= "Breakthrough" then
 	error(`Wall Defense TestMatch Mode must be "ClassicDefense" or "Breakthrough", got {Module.TestMatch.Mode}`)

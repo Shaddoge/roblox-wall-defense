@@ -17,6 +17,9 @@ local SessionModule = require(script.Parent.Parent.Session)
 export type MatchContext = {
 	Session: SessionModule.Session,
 	Mode: ArenaModes.ArenaMode,
+	-- The Players the Match started with, in seat order. The rules are built
+	-- before anyone joins the Session, and some join late or not at all.
+	Players: { Player },
 	TokenArea: BasePart?,
 	GetTeam: (player: Player) -> number?,
 	-- Ends the Match with its Outcome: the winning Team, or nil for a Draw.
@@ -25,10 +28,15 @@ export type MatchContext = {
 	FinishMatch: (winningTeam: number?, detail: string?) -> (),
 	-- Ends the current round, when the mode has rounds
 	EndRound: (leftPlayer: Player?) -> (),
+	-- Eliminates a Participant, crediting the killer and assists (see
+	-- ArenaService.eliminate). False when they are not in the Match.
+	Eliminate: (player: Player, killer: Player?, assists: { Player }?) -> boolean,
 }
 
 export type ModeRules = {
-	-- Each round or Match's active play begins and ends
+	-- Each round or Match's active play begins and ends. OnActiveEnd can run
+	-- more than once, and without OnActiveStart, so it must be idempotent;
+	-- anything that must outlast the Results is cleaned up on Session.Destroyed.
 	OnActiveStart: () -> (),
 	OnActiveEnd: () -> (),
 	-- True when the death eliminates the Participant, who then leaves the Match.
@@ -39,6 +47,9 @@ export type ModeRules = {
 	Evaluate: (leftPlayer: Player?) -> (),
 	-- The Match reached its longest length: announce its outcome
 	OnTimeout: () -> (),
+	-- Moves the Participant's freshly loaded character to where the mode wants
+	-- it. False, or a mode without it, uses the Venue's spawns.
+	PlaceCharacter: ((player: Player, character: Model) -> boolean)?,
 }
 
 export type RulesFactory = (context: MatchContext) -> ModeRules

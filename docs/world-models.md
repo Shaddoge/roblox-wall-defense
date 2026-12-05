@@ -55,7 +55,7 @@ Free Battle treats every Venue with `VenueId = "FreeBattle"` as a map and rotate
 
 ## Wall Defense Solo Court
 
-Placeholder: `src/world/SoloCourt.model.json`, read by `src/server/Court.luau` (`Court.new(model)`), which errors at setup with the missing name if the contract is broken. It is a Venue (tag `Venue`) with `VenueId = "SoloCourt"`, so Free Battle and Arena, which only take their own ids, ignore it, and its spawn follows the Venue convention. `PracticeService` clones it for each Solo Practice Session and hides the original in `ServerStorage` at server start; in edit mode it stands in the world as a plain graybox.
+Placeholder: `src/world/SoloCourt.model.json`, read by `src/server/Court.luau` (`Court.new(model)`) as a 4-sided Polygon running clockwise from the near wall, which errors at setup with the missing name if the contract is broken. It is a Venue (tag `Venue`) with `VenueId = "SoloCourt"`, so Free Battle and Arena, which only take their own ids, ignore it, and its spawn follows the Venue convention. `PracticeService` clones it for each Solo Practice Session and hides the original in `ServerStorage` at server start; in edit mode it stands in the world as a plain graybox.
 
 | Child | Type | Contract |
 | --- | --- | --- |
@@ -66,45 +66,22 @@ Placeholder: `src/world/SoloCourt.model.json`, read by `src/server/Court.luau` (
 | `PlayerSpawn` | BasePart, tag `VenueSpawn` | The character is placed 3 studs above its `CFrame`, so its rotation is the facing: unrotated, it faces the far wall. |
 | `BallSpawn` | BasePart | Only its X and Z in Court space are used, and they must lie inside the walls clear of the ball's radius. The height comes from `WallDefenseConfig`. |
 
-The Court needs the model fixed in place once built (a clone is moved before the Court is built); it reads the frame and bounds once. The ball height, radius, speed and launch spread come from `src/shared/WallDefenseConfig.luau`, not from attributes. The reset boundary is the near wall's inner face. The ball is not an Instance in the model: each client draws a local ball from the server's events (see the Presentation row in [architecture.md](architecture.md)), so the Court needs no ball Part. Set the model's `ModelStreamingMode` to Atomic.
+The Court needs the model fixed in place once built (a clone is moved before the Court is built); it reads the frame and bounds once. The ball height, radius, speed and launch spread come from `src/shared/WallDefenseConfig.luau`, not from attributes. The near wall is a Miss: a ball that passes its inner face runs on until it is wholly behind its back face, then relaunches after a delay. The ball is not an Instance in the model: each client draws a local ball from the server's events (see the Presentation row in [architecture.md](architecture.md)), so the Court needs no ball Part. Set the model's `ModelStreamingMode` to Atomic.
 
-## Wall Defense Duel Court
+## Wall Defense generated Arena
 
-Placeholder: `src/world/DuelCourt.model.json`, a Venue with `VenueId = "DuelCourt"`, read by `Court.new(model)`. It has the Solo Court's `Floor`, `LeftWall`, `RightWall`, `FarWall`, `NearWall` and `BallSpawn` (the 40 by 80 stud floor, with the `BallSpawn` at the center), with the same meanings, except that `PlayerSpawn` is not used and both end walls are Walls: a ball touching one ricochets and reports a Wall hit (see [architecture.md](architecture.md#classic-defense-1v1-02-approved-plan-2026-12-05)). The `Territories` folder is what makes a Court a duel:
-
-| Child | Type | Contract |
-| --- | --- | --- |
-| `Territories.Near`, `Territories.Far`, `Territories.Left`, `Territories.Right` | Folder | One per Territory, named for the side of the Court it owns. At least two are required once `Territories` exists, and any other name is an error. A side with no Territory is a plain reflecting wall (the Duel Court has only `Near` and `Far`). |
-| `Territories.<Id>.Area` | BasePart | The Territory's extent. Axis-aligned with `Floor` and inside the walls' inner faces; a Player assigned the Territory is held to it (height is not checked). The two Areas meet at the midline. |
-| `Territories.<Id>.Spawn` | BasePart, tag `VenueSpawn` | Inside its `Area`. The character is placed 3 studs above its `CFrame`, so its rotation is the facing: `Near` unrotated faces the far wall, `Far` is turned 180 degrees. |
-| `Midline` | BasePart, anchored | Optional and unread by code. A collidable barrier on the line between the Areas that keeps characters apart; the ball is not an Instance, so it passes through. |
-
-`Court.new` errors with the missing name if the contract is broken. The placeholder is not parked in `ServerStorage` yet, so it stands in the world until the Test Match harness (step 6) takes it. The ball still launches toward the near wall; step 6 sets launch direction.
-
-## Wall Defense Breakthrough Court
-
-Placeholder: `src/world/BreakthroughCourt.model.json`, a Venue with `VenueId = "BreakthroughCourt"`, read by `Court.new(model)`. It is the Duel Court (same `Floor`, `LeftWall`, `RightWall`, `FarWall`, `NearWall`, `BallSpawn`, `Midline` and `Territories`) moved to Z 1500, plus a `Panels` folder in each Territory:
+Built at runtime, never authored: `src/server/ArenaBuilder.luau` builds the graybox model of an Arena Layout (`src/shared/ArenaLayout.luau`, from `WallDefenseConfig.Arena.Layouts`) and `Court.fromLayout(model, layout)` reads it back. `TestMatchService` builds one per round for its Player count, centered at (0, 100, 2000) plus 150 studs along X per Match slot; `ArenaPreview` builds all seven at (0, 800, 0) in Studio. The model is not a Venue, so no other service picks it up. Its `ModelStreamingMode` is Atomic.
 
 | Child | Type | Contract |
 | --- | --- | --- |
-| `Territories.<Id>.Panels` | Folder | Optional. Holds only BaseParts, one per Panel, axis-aligned with `Floor`. Their X ranges must touch and together cover the Court's width (the ball's center can reach every X), or `Court.new` errors. The Panel number is their order from the smallest X in Court space, whatever their names. Without the folder the end wall part is the Territory's one Panel. |
+| `Origin` | BasePart, the PrimaryPart, invisible, non-colliding | Its `CFrame` is Court space: the Layout's center on the floor's top face, its X and Z the Layout's. Each Round's ball launches from here. |
+| `Floor.Floor<n>` | BaseParts | One slab per side, from the side to the center, top face at the Origin's height. |
+| `Walls.<SideId>` | BasePart, or Folder of `Panel1` ... `PanelN` | One per side, named by the Layout (`Wall1`, `Neutral1`, `Wall2`, ...), standing outside the side's line so its inner face is the line; thickness `Arena.WallThicknessStuds`, which is also the side's Depth for a goal. A Wall with several Panels (Breakthrough's `PanelsPerWall`) is a Folder of equal Panel parts in order from the side's Start (`ArenaLayout.panelEdges`); the end parts carry the corner extensions. A Wall's color is its seat's. |
+| `Territories.Territory<n>` | Folder, attribute `Seat` | One per seat. |
+| `Territories.Territory<n>.Spawn` | BasePart, invisible, non-colliding | The Player's spawn: the character is placed 3 studs above its `CFrame`, facing the Arena's middle. |
+| `Territories.Territory<n>.Barrier<n>` | BaseParts, invisible, collidable, `CanQuery` and `CanTouch` off | Stand just outside each Territory edge that is not the Wall (two side edges and the front), so walking and the Dash stop at the line. The ball has no Instance, so they never change its course. |
 
-The Panel parts are the solid, visible wall: each breaks on its own (collider off at once, then it sinks and hides) and each can be lowered by hits. `FarWall` and `NearWall` still give the end line (the ball's Miss line is their inner face, which the Panels' inner faces must match), so the placeholder keeps them invisible and non-colliding. Set `ModelStreamingMode` to Atomic, as for the other Courts.
-
-**Drawn by the client, for both Territory Courts** (Duel and Breakthrough; see `CourtFeedback`): one Danger Zone strip behind each end, across the whole width (it lights up once any Panel of that end is broken), and an outline of each Territory's `Area` on the floor. Neither is part of the model. They take their color from the Territory's first Panel part, else its `<Wall>Wall` part, so recoloring a Wall recolors its strip and outline (the placeholders use blue for Far and red for Near). `Area` must be axis-aligned with `Floor`, since its `Size` X and Z are read as the outline's extent.
-
-## Wall Defense FFA Court
-
-Placeholder: `src/world/FfaCourt.model.json`, a Venue with `VenueId = "FfaCourt"`, read by `Court.new(model, options)` at Z 3000. It is the model both modes will share in 0.4: a square 60 studs a side with all four Territories, each with three Panels. The Test Match plays on it with 3 or 4 Players (`WallDefenseConfig.TestMatch.Players`); `TestMatchService` parks the template in `ServerStorage` like the other Courts.
-
-It follows the Breakthrough Court's contract with these differences:
-
-- `Territories` holds `Near`, `Far`, `Left` and `Right`. Territory ids are the side names, so Panels of `Left` and `Right` are numbered from the smallest **Z** (Panels of `Near` and `Far` from the smallest X), and a Panel part's range along the side is read from its `Size` X or Z accordingly.
-- The four wall parts (`FarWall`, `NearWall`, `LeftWall`, `RightWall`) only give each side's inner and back faces, so the placeholder keeps them invisible and non-colliding. The Panel parts are the visible walls and their inner faces match the wall parts'.
-- Each `Area` is a 60 by 15 stud strip along its side, so the strips overlap at the corners. The `Spawn` is 8 studs from its wall, turned to face the middle (`Near` unrotated, `Far` 180, `Left` -90, `Right` 90 degrees about Y).
-- `Court.new` takes `MergePanels = true` for Classic Defense: a Territory's three Panel parts become one Panel across the side with the three parts standing for it, so it breaks, lowers and rises as one wall. Without it each part is its own Panel (Breakthrough).
-- `SpectatorSpawn` (optional BasePart, tag `VenueSpawn`): where an eliminated Player stands (`Court:GetPlayerSpawn` returns it once their Territory is closed). The placeholder is a 12 by 12 platform beside the Right wall (X 40 to 52), level with the floor, since the Court floats and has nothing around it. An eliminated Player is not held to an Area (`Court:ContainsPositionFor`), only to the speed check.
-- `Court:CloseTerritory(id)` turns a side into a neutral reflecting wall: every Panel reflects, and its parts stand back up to full height and collide.
+Clients find a Wall's parts by the `Wall` name the Sync gives each Territory (see `CourtBallMessage`), so `CourtFeedback` can fit its markers to the Panels. The Duel, Breakthrough and FFA Courts this replaces were deleted in 0.4 step 4.
 
 ## Replacing a placeholder with a Blender model
 

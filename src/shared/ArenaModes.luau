@@ -27,6 +27,9 @@ export type ArenaMode = {
 	-- Players per Team; 1 means everyone plays alone (free-for-all)
 	TeamSize: number,
 	EndCondition: EndCondition,
+	-- The rules factory ArenaService builds the Match from, for a mode whose
+	-- rules add to its end condition's; leave it out to use EndCondition
+	RulesId: string?,
 	-- Longest the whole Match can run before it ends in a timeout
 	MatchSeconds: number,
 	-- Seconds into active play at which the mode speeds up, in ascending order

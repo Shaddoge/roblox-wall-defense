@@ -4,7 +4,7 @@
 	The rules of Classic Defense and Breakthrough on one Court, which differ
 	only in the Panels each end wall has and the hits each Panel takes: a Classic
 	Defense Wall is one Panel with Lives for hits, a Breakthrough Wall is a row
-	of Panels with one hit each. It runs for 2 to 4 Participants, one per
+	of Panels with one hit each. It runs for 2 to 8 Participants, one per
 	Territory.
 
 	Each committed hit on a Panel costs it one hit (whoever struck last, so a
@@ -38,8 +38,8 @@ local CourtAttributes = require(ReplicatedStorage.Shared.CourtAttributes)
 local WallDefenseConfig = require(ReplicatedStorage.Shared.WallDefenseConfig)
 local Court = require(script.Parent.Court)
 
--- One per side of the Court
-local MAX_PARTICIPANTS = 4
+-- One per Wall of the largest Arena Layout
+local MAX_PARTICIPANTS = 8
 
 local Module = {}
 Module.__index = Module
@@ -63,7 +63,7 @@ export type DefenseRules = typeof(setmetatable(
 		Finished: Signal.Signal<Player?>,
 		_Court: Court.Court,
 		_HitsPerPanel: number,
-		-- Each Participant's hits left per Panel, counting from the smallest X
+		-- Each Participant's hits left per Panel, counting from the Wall side's Start
 		_HitsLeft: { [Player]: { number }? },
 		_Eliminated: { [Player]: true? },
 		_IsFinished: boolean,
@@ -76,7 +76,7 @@ export type DefenseRules = typeof(setmetatable(
 --[[
 	Starts the rules for the participants, each of whom must already own a
 	Territory on the Court. Errors if one does not, fewer than two or more than
-	four are given, or the hits per Panel are not a whole number of at least 1.
+	eight are given, or the hits per Panel are not a whole number of at least 1.
 ]]
 function Module.new(court: Court.Court, participants: { Player }, options: DefenseRulesOptions): DefenseRules
 	if #participants < 2 or #participants > MAX_PARTICIPANTS then

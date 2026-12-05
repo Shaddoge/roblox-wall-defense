@@ -39,7 +39,7 @@ type View = {
 	Trove: Trove.Trove,
 	Frame: CFrame,
 	FloorTop: number,
-	Bounds: BallSimulation.Bounds,
+	Polygon: BallSimulation.Polygon,
 	-- How this Player's strikes are limited, as the server sent it
 	Aim: StrikeAim.AimRule?,
 	-- The course the ball is on; what is drawn is this plus Offset
@@ -134,16 +134,38 @@ local function createBallPart(): Part
 	return part
 end
 
--- Where the ball is drawn, kept inside the side walls so a correction never shows it through
--- one. Along Z it may run behind an end wall, as far as it can go (its whole body behind the
--- wall's back face), since a ball through a broken Panel really goes there.
+-- Whether the side has a Panel that is not a plain reflecting wall: an owned
+-- Wall, or a gap a ball can run through
+local function canPassBehind(segment: BallSimulation.Segment): boolean
+	for _, panel in segment.Panels do
+		if panel.Behavior ~= "Reflect" then
+			return true
+		end
+	end
+	return false
+end
+
+-- Where the ball is drawn, kept inside the walls so a correction never shows it through
+-- one. Behind a Wall it may run as far as it can go (its whole body behind the wall), since a
+-- ball through a broken Panel really goes there, and only that wall holds it.
 local function getDrawnPosition(view: View): Vector2
 	local radius = WallDefenseConfig.Ball.Radius
 	local position = view.State.Position + view.Offset
-	return Vector2.new(
-		math.clamp(position.X, view.Bounds.Left.Inner + radius, view.Bounds.Right.Inner - radius),
-		math.clamp(position.Y, view.Bounds.Far.Back - radius, view.Bounds.Near.Back + radius)
-	)
+	for _, segment in view.Polygon do
+		local height = (position - segment.Start):Dot(segment.Normal)
+		if height < 0 and canPassBehind(segment) then
+			local deepest = -(segment.Depth + radius)
+			return if height < deepest then position + segment.Normal * (deepest - height) else position
+		end
+	end
+
+	for _, segment in view.Polygon do
+		local height = (position - segment.Start):Dot(segment.Normal)
+		if height < radius then
+			position += segment.Normal * (radius - height)
+		end
+	end
+	return position
 end
 
 -- The Player's Court position, or nil without a living character
@@ -177,7 +199,7 @@ local function setCourse(
 
 	local state: BallSimulation.State = { Position = position, Velocity = velocity }
 	local elapsed = math.clamp(workspace:GetServerTimeNow() - serverTime, 0, MAX_CATCH_UP_SECONDS)
-	BallSimulation.step(state, elapsed, view.Bounds, WallDefenseConfig.Ball)
+	BallSimulation.step(state, elapsed, view.Polygon, WallDefenseConfig.Ball)
 	view.State = state
 
 	local offset = drawn - state.Position
@@ -279,7 +301,7 @@ end
 
 local function renderStep(view: View, deltaSeconds: number)
 	local radius = WallDefenseConfig.Ball.Radius
-	BallSimulation.step(view.State, deltaSeconds, view.Bounds, WallDefenseConfig.Ball)
+	BallSimulation.step(view.State, deltaSeconds, view.Polygon, WallDefenseConfig.Ball)
 
 	local timeConstant = if view.Offset.Magnitude > LARGE_OFFSET_STUDS
 		then LARGE_OFFSET_TIME_CONSTANT_SECONDS
@@ -350,7 +372,7 @@ local function createView(sync: CourtBallMessage.Sync)
 		Trove = trove,
 		Frame = sync.Frame,
 		FloorTop = sync.FloorTop,
-		Bounds = sync.Bounds,
+		Polygon = sync.Polygon,
 		Aim = sync.Aim,
 		State = { Position = sync.Position, Velocity = sync.Velocity },
 		Offset = Vector2.zero,
@@ -358,9 +380,7 @@ local function createView(sync: CourtBallMessage.Sync)
 		LastPredictedAt = 0,
 		Ball = ball,
 		Range = StrikeRangeIndicator.new(folder, WallDefenseConfig.Strike.Radius),
-		Feedback = if sync.Model
-			then trove:Add(CourtFeedback.new(folder, sync.Model, sync.Frame, sync.FloorTop, sync.Bounds))
-			else nil,
+		Feedback = if sync.Model then trove:Add(CourtFeedback.new(folder, sync.Model, sync)) else nil,
 		PulseUntil = 0,
 		Trace = {
 			LastRenderDelta = 0,
@@ -411,14 +431,15 @@ local function onCourtBallMessage(message: CourtBallMessage.Message)
 		view.PendingPredictions = 0
 	end
 
-	-- Not a change of course: the ball only meets a different rule at that end from
+	-- Not a change of course: the ball only meets a different rule at that Wall from
 	-- now on, whichever course it is on
 	if event.Kind == "WallBroken" then
+		local side = event.Side
 		local panel = event.Panel
-		if (event.Wall == "Far" or event.Wall == "Near") and panel ~= nil then
-			BallSimulation.setPanelBehavior(view.Bounds, event.Wall, panel, "Miss")
+		if side ~= nil and panel ~= nil then
+			BallSimulation.setPanelBehavior(view.Polygon, side, panel, "Miss")
 			if view.Feedback ~= nil then
-				view.Feedback:SetPanelBroken(event.Wall, panel)
+				view.Feedback:SetPanelBroken(side, panel)
 			end
 		end
 		return
@@ -472,8 +493,10 @@ local function onCourtBallMessage(message: CourtBallMessage.Message)
 		end
 	elseif event.Kind == "WallHit" then
 		-- Shown at the bounce, before the Life is committed: a late save can still cancel it
-		if view.Feedback ~= nil then
-			view.Feedback:FlashWallAt(event.Position)
+		local side = event.Side
+		local panel = event.Panel
+		if view.Feedback ~= nil and side ~= nil and panel ~= nil then
+			view.Feedback:FlashPanel(side, panel)
 		end
 		CameraShake.add(WallDefenseConfig.Feedback.CameraShake.WallHit)
 	elseif event.Kind == "Miss" then
