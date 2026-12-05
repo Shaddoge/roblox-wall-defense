@@ -79,6 +79,7 @@ The server owns the ball's trajectory, wall damage and elimination. A client onl
 - **Experimental:** panel durability. From 0.3 it is a config value (hits per Panel), so it can be tried without code changes.
 - **Confirmed (2026-12-05, 0.2), damage timing:** a Wall hit is pending for `Strike.MaxRewindSeconds` before it costs a life. A strike clicked before the hit that arrives within that time saves the ball and cancels the hit, as a saved Miss does at 0.1. Lives therefore update about 0.2 s after the ball visibly bounces.
 - **Proposed (0.2), Classic Defense details:** the ball reflects off a Wall and play continues; there is no relaunch after a lost life. A hit counts whoever struck last, including the owner (self-damage); a corner touching a Wall counts once. Zero Lives eliminates the owner and stops the ball; in a duel the other Player wins. The character never dies from it.
+- **Proposed (0.4), corner of two sides:** a ball that reaches two sides in the same instant (within a microsecond) gives at most one scoring event. If either side is open (a Miss), the ball enters that gap, after bouncing off the other side if that one is solid. If both are Walls, the side the ball struck harder (the larger speed across it; Far or Near on a tie) takes the hit and the other only reflects it.
 - **Built (0.2, step 4), strike order:** a strike may not be judged earlier than another accepted strike on the same ball. The later request is refused and its client corrected, so a lagging Player can never erase an opponent's strike. This favors the lower-latency Player in a near tie.
 - **Proposed (0.2), Territories:** each Player stays in their own half. A midline blocks characters but not the ball, and the movement check uses the Territory's bounds.
 - **Proposed (0.2):** the first launch of each Match goes from the center toward one Territory, alternating between rematches.
@@ -136,6 +137,7 @@ All are starting guesses. They live in `src/shared/WallDefenseConfig.luau`, neve
 | Breakthrough panels | 3 | Confirmed. Side by side, from the Court model, not config |
 | Breakthrough hits per panel | 1 | Proposed; panel durability is **Experimental** |
 | Test Match mode | Classic Defense or Breakthrough | Studio harness only; picks the Court model and the rules (0.3) |
+| Test Match Players | 2 (2 to 4) | Studio harness only; 2 plays the mode's own Court, 3 and 4 the FFA Court (0.4) |
 | Match length | unset | Must be tuned short; the longest length stays as a safety net |
 | Arena size per mode | 2 to 4 Players | Proposed |
 
@@ -185,6 +187,24 @@ Run in a two-client Studio playtest with the Test Match set to Breakthrough unle
 - **B-9:** A Player leaving mid-Match ends it, as C-9.
 - **B-10:** With hits per Panel set to 2, a Panel needs two hits and looks damaged after the first. *Experimental durability check.*
 - **B-11:** With the Test Match set to Classic Defense, C-1 to C-10 still pass on the generalized rules (one Panel per Wall), and Solo Practice still passes R-1 to R-10.
+
+## Rules and acceptance tests for 0.4, FFA
+
+**Confirmed (2026-12-05, 0.4), neutral walls, not contraction:** in a Match of 3 or 4 Players, an eliminated Player's side becomes a neutral reflecting wall in the same Court. Survivors stay where they are and keep their Panels and hits; nothing is restored. This replaces, for 0.4, the Goal Area line's "the Arena changes with the remaining count"; contraction stays an experiment (see pacing above). **Confirmed (developer, 2026-12-05):** one Court for both modes in 0.4; Classic Defense is one Wall with 2 HP per side (the existing `ClassicDefense.Lives`), Breakthrough is three Panels with 1 HP each. **Proposed:** a direction arrow shows the ball's launch direction before each launch and relaunch, and the first launch is slow; the Court is a square of about 60 studs a side; after an elimination with two or more left the ball relaunches from the center after the usual delay; an eliminated Player stays as a spectator who cannot strike; there is no aim cone with more than two Territories. **Experimental:** the three-player layout (first candidate: the square with one neutral side from the start). Credit is as above: the last eligible opposing striker still in the Match.
+
+Run in a Studio playtest with the Test Match Player count set to 4 (F-1 to F-9) and 3 (F-10); the pure ball rule is also checked with a throwaway Lune script.
+
+- **F-1:** Four Players are placed one per side of a square Court, facing inward, each in their own Territory.
+- **F-2:** After the Countdown the ball launches from the center and every client sees the same ball and bounces off all four sides.
+- **F-3:** A hit on any Player's Wall costs that Player one life, whoever struck last; a corner between two Player sides counts one hit on one side.
+- **F-4:** A Player at zero Lives has the Goal Area behind their side open; the ball behind the wall eliminates only that Player. Nobody's character dies, and the Match continues with three.
+- **F-5:** The eliminated side becomes a neutral reflecting wall on server and clients; the ball no longer enters it.
+- **F-6:** Survivors keep their Lives; nothing is restored between eliminations.
+- **F-7:** After an elimination the ball relaunches from the center after the usual delay, toward the Player credited with the goal (a random survivor if nobody is credited); the eliminated Player cannot strike.
+- **F-8:** The last Player standing wins; the Result names them, and no Rewards, Stats or Points are granted. A rematch restores everyone to full Lives, and after three rematches there is no duplicate ball, Court, timer or connection.
+- **F-9:** A Player leaving mid-Match, eliminated or not, ends it as C-9 for everyone left; the Court and Session are cleaned up. Solo, Classic Defense and Breakthrough 1v1 still pass R-1 to R-10, C-1 to C-10 and B-1 to B-11.
+- **F-11:** Both modes play on the same Court model; the arrow points along the actual launch direction before every launch and relaunch, and the first launch of a Match is slower than the base speed so Players are not surprised (**Confirmed**: it is the ball's launch speed, first launch only; the value is a config number still to pick, e.g. `Ball.FirstLaunchSpeed`).
+- **F-10 (Experimental):** the three-player layout is playable with fair spawn distances and no side favored by geometry; record the result and the chosen layout in [playtest-log.md](playtest-log.md).
 
 ## Directional dash and strike window acceptance tests (experiment, 2026-12-05)
 

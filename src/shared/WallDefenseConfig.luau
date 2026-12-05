@@ -154,6 +154,9 @@ export type WallDefenseConfig = {
 		Enabled: boolean,
 		-- Which Court and rules the Test Match plays
 		Mode: TestMatchMode,
+		-- Players per Match, 2 to 4: 2 plays the mode's own Court, 3 and 4 the
+		-- FFA Court (with a side that is neutral from the start at 3)
+		Players: number,
 		CountdownSeconds: number,
 		-- How long the Result stands before the rematch starts
 		ResultSeconds: number,
@@ -259,6 +262,7 @@ local Module: WallDefenseConfig = {
 	TestMatch = {
 		Enabled = true,
 		Mode = "Breakthrough",
+		Players = 2,
 		CountdownSeconds = 3,
 		ResultSeconds = 4,
 	},
@@ -364,6 +368,9 @@ requirePositive(Module.Movement.ReplicationGraceSeconds, "Movement ReplicationGr
 requirePositive(Module.Movement.SettleSeconds, "Movement SettleSeconds")
 requirePositive(Module.Movement.BoundsMarginStuds, "Movement BoundsMarginStuds")
 requirePositive(Module.Simulation.StepSeconds, "Simulation StepSeconds")
+if Module.TestMatch.Players ~= 2 and Module.TestMatch.Players ~= 3 and Module.TestMatch.Players ~= 4 then
+	error(`Wall Defense TestMatch Players must be 2, 3 or 4, got {Module.TestMatch.Players}`)
+end
 requirePositive(Module.TestMatch.CountdownSeconds, "TestMatch CountdownSeconds")
 requirePositive(Module.TestMatch.ResultSeconds, "TestMatch ResultSeconds")
 requirePositive(Module.ClassicDefense.Lives, "ClassicDefense Lives")

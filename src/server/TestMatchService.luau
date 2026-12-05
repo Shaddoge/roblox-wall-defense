@@ -2,12 +2,15 @@
 
 --[[
 	The Test Match, a Studio-only harness for building Classic Defense and
-	Breakthrough without the Lobby, queue or an Arena Match. It pairs two Players
-	who are in Solo Practice, gives the pair their own Session and a copy of the
-	Court of WallDefenseConfig.TestMatch.Mode, and runs rounds: a Countdown, the
-	rules (see DefenseRules), a Result, then a rematch on a fresh Court. It
-	grants no Rewards, Stats or Points. A Player leaving, or being removed from
-	the Session, ends the Match and the other Player returns to Solo Practice.
+	Breakthrough without the Lobby, queue or an Arena Match. It groups
+	WallDefenseConfig.TestMatch.Players (2 to 4) Players who are in Solo
+	Practice, gives them their own Session and a copy of a Court, and runs
+	rounds: a Countdown, the rules (see DefenseRules), a Result, then a rematch
+	on a fresh Court. Two Players use the Court of TestMatch.Mode; three or four
+	use the FFA Court, where a side with no Player is neutral from the start and
+	an eliminated Player stands on the spectator spot. It grants no Rewards,
+	Stats or Points. A Player leaving, or being removed from the Session, ends
+	the Match and the others return to Solo Practice.
 
 	It does nothing outside Studio, or unless WallDefenseConfig.TestMatch and
 	Practice are both enabled, so the Lobby, Free Battle and Arena behave as
@@ -70,6 +73,8 @@ local MODES: { [WallDefenseConfig.TestMatchMode]: { VenueId: string, HitsPerPane
 		end,
 	},
 }
+-- The Court of a Match with more than two Players, for both modes
+local FFA_VENUE_ID = "FfaCourt"
 -- Each Match's Court copy sits this far along X from the template, so Matches
 -- running at once do not share a floor
 local COURT_SPACING_STUDS = 100
@@ -81,6 +86,13 @@ local Module = {}
 local template: Model? = nil
 local matches: { [Player]: Match? } = {}
 local usedSlots: { [number]: true? } = {}
+
+local function getVenueId(): string
+	if WallDefenseConfig.TestMatch.Players == 2 then
+		return MODES[WallDefenseConfig.TestMatch.Mode].VenueId
+	end
+	return FFA_VENUE_ID
+end
 
 local function findTemplate(venueId: string): Model?
 	for _, venue in CollectionService:GetTagged("Venue") do
@@ -148,17 +160,23 @@ function Module._StartRound(match: Match)
 	local model = trove:Add(courtTemplate:Clone())
 	model:PivotTo(courtTemplate:GetPivot() + Vector3.new(match.Slot * COURT_SPACING_STUDS, 0, 0))
 	model.Parent = workspace
-	local court = trove:Add(Court.new(model))
+	-- Classic Defense is one Wall per side on the FFA Court's three Panels
+	local court = trove:Add(Court.new(model, { MergePanels = WallDefenseConfig.TestMatch.Mode == "ClassicDefense" }))
 	local round: Round = { Court = court, Model = model, Trove = trove }
 	match.Round = round
 
-	-- Near then Far; each Player keeps their Territory for the whole Match
+	-- In the order of GetTerritoryIds; each Player keeps their Territory for the
+	-- whole Match
 	local territoryIds = court:GetTerritoryIds()
 	for index, player in match.Players do
 		local id = territoryIds[index]
 		if id == nil or not court:AssignTerritory(player, id) then
 			error(`Test Match: the Court has no Territory for {player.Name}`)
 		end
+	end
+	-- A side nobody owns is a neutral wall from the start
+	for index = #match.Players + 1, #territoryIds do
+		court:CloseTerritory(territoryIds[index])
 	end
 
 	CourtRegistry.register(match.Session, court)
@@ -178,6 +196,8 @@ function Module._StartRound(match: Match)
 	-- A goal is a Goal for whoever DefenseRules credits; a self goal has none
 	trove:Connect(rules.Eliminated, function(victim: Player, credited: Player?)
 		GoalFeedService.announce(victim, credited, match.Players)
+		-- Court:GetPlayerSpawn gives an eliminated Player the spectator spot
+		task.spawn(placeCharacterAsync, victim, match, round)
 	end)
 	trove:Connect(rules.Finished, function(winner: Player?)
 		onRoundFinished(match, round, winner)
@@ -189,7 +209,7 @@ function Module._StartRound(match: Match)
 	end
 
 	-- The first launch alternates between rounds, toward each Player in turn
-	local launchToward = territoryIds[(match.RoundNumber - 1) % #territoryIds + 1]
+	local launchToward = territoryIds[(match.RoundNumber - 1) % #match.Players + 1]
 	trove:Add(task.delay(WallDefenseConfig.TestMatch.CountdownSeconds, function()
 		court:Start(launchToward)
 	end))
@@ -220,8 +240,7 @@ function Module._EndMatch(match: Match, removed: Player?)
 	task.defer(Module._TryPair)
 end
 
-function Module._StartMatch(first: Player, second: Player)
-	local players = { first, second }
+function Module._StartMatch(players: { Player })
 	for _, player in players do
 		PracticeService.release(player)
 	end
@@ -285,10 +304,13 @@ function Module._TryPair()
 		end
 	end
 
-	while #waiting >= 2 do
-		local first = table.remove(waiting, 1) :: Player
-		local second = table.remove(waiting, 1) :: Player
-		Module._StartMatch(first, second)
+	local count = WallDefenseConfig.TestMatch.Players
+	while #waiting >= count do
+		local group: { Player } = {}
+		for _ = 1, count do
+			table.insert(group, table.remove(waiting, 1) :: Player)
+		end
+		Module._StartMatch(group)
 	end
 end
 
@@ -305,14 +327,18 @@ function Module.init() end
 function Module.start()
 	-- Every mode's Court is hidden even when the Test Match is off, so a
 	-- placeholder Court is never left standing in the live world
+	local venueIds = { FFA_VENUE_ID }
 	for _, mode in MODES do
-		local modelTemplate = findTemplate(mode.VenueId)
+		table.insert(venueIds, mode.VenueId)
+	end
+	for _, id in venueIds do
+		local modelTemplate = findTemplate(id)
 		if modelTemplate ~= nil then
 			modelTemplate.Parent = ServerStorage
 		end
 	end
 
-	local venueId = MODES[WallDefenseConfig.TestMatch.Mode].VenueId
+	local venueId = getVenueId()
 	local courtTemplate = findTemplate(venueId)
 	if courtTemplate == nil then
 		warn(`TestMatchService: no Venue tagged with VenueId "{venueId}", so the Test Match is disabled`)

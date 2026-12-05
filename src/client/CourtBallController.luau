@@ -141,8 +141,8 @@ local function getDrawnPosition(view: View): Vector2
 	local radius = WallDefenseConfig.Ball.Radius
 	local position = view.State.Position + view.Offset
 	return Vector2.new(
-		math.clamp(position.X, view.Bounds.MinX + radius, view.Bounds.MaxX - radius),
-		math.clamp(position.Y, view.Bounds.FarBackZ - radius, view.Bounds.NearBackZ + radius)
+		math.clamp(position.X, view.Bounds.Left.Inner + radius, view.Bounds.Right.Inner - radius),
+		math.clamp(position.Y, view.Bounds.Far.Back - radius, view.Bounds.Near.Back + radius)
 	)
 end
 

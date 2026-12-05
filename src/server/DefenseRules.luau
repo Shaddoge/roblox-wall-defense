@@ -4,16 +4,21 @@
 	The rules of Classic Defense and Breakthrough on one Court, which differ
 	only in the Panels each end wall has and the hits each Panel takes: a Classic
 	Defense Wall is one Panel with Lives for hits, a Breakthrough Wall is a row
-	of Panels with one hit each.
+	of Panels with one hit each. It runs for 2 to 4 Participants, one per
+	Territory.
 
 	Each committed hit on a Panel costs it one hit (whoever struck last, so a
 	Player who strikes the ball into their own Wall damages it). The hit that
 	takes the last one still reflects, then that Panel breaks and the Goal Area
 	behind it is open. The owner is eliminated when the ball reaches the Goal
-	Area through any broken Panel. A goal is credited to the last striker; a self
-	goal goes to the opponent when there is only one. When one Participant is
-	left they win and the ball stops. Hits last as long as this object does.
-	Nobody's character is touched.
+	Area through any broken Panel. A goal is credited to the last striker, if
+	they are another Participant still in the Match; a self goal goes to the
+	one opponent left, if there is only one. With two or more Participants
+	left, the eliminated side becomes a neutral reflecting wall (survivors keep
+	their hits, nothing is restored) and the ball relaunches from the center
+	toward the Player credited with the goal, else a random survivor. When one Participant is left they win and the
+	ball stops. Hits last as long as this object does. Nobody's character is
+	touched.
 
 	Each hit lowers the Panel's part in proportion to the hits left, and the
 	owners and the result are set as attributes on the Court's model (see
@@ -32,6 +37,9 @@ local Trove = require(ReplicatedStorage.Packages.trove)
 local CourtAttributes = require(ReplicatedStorage.Shared.CourtAttributes)
 local WallDefenseConfig = require(ReplicatedStorage.Shared.WallDefenseConfig)
 local Court = require(script.Parent.Court)
+
+-- One per side of the Court
+local MAX_PARTICIPANTS = 4
 
 local Module = {}
 Module.__index = Module
@@ -59,6 +67,7 @@ export type DefenseRules = typeof(setmetatable(
 		_HitsLeft: { [Player]: { number }? },
 		_Eliminated: { [Player]: true? },
 		_IsFinished: boolean,
+		_Random: Random,
 		_Trove: Trove.Trove,
 	},
 	Module
@@ -66,12 +75,12 @@ export type DefenseRules = typeof(setmetatable(
 
 --[[
 	Starts the rules for the participants, each of whom must already own a
-	Territory on the Court. Errors if one does not, fewer than two are given, or
-	the hits per Panel are not a whole number of at least 1.
+	Territory on the Court. Errors if one does not, fewer than two or more than
+	four are given, or the hits per Panel are not a whole number of at least 1.
 ]]
 function Module.new(court: Court.Court, participants: { Player }, options: DefenseRulesOptions): DefenseRules
-	if #participants < 2 then
-		error("DefenseRules needs at least two participants")
+	if #participants < 2 or #participants > MAX_PARTICIPANTS then
+		error(`DefenseRules needs 2 to {MAX_PARTICIPANTS} participants, got {#participants}`)
 	end
 	local hitsPerPanel = options.HitsPerPanel
 	-- hitsPerPanel ~= hitsPerPanel catches NaN, which passes every range check
@@ -110,6 +119,7 @@ function Module.new(court: Court.Court, participants: { Player }, options: Defen
 		_HitsLeft = hitsLeft,
 		_Eliminated = {},
 		_IsFinished = false,
+		_Random = Random.new(),
 		_Trove = trove,
 	}, Module)
 
@@ -154,7 +164,7 @@ function Module._OnPanelHit(self: DefenseRules, territoryId: Court.TerritoryId, 
 	local owner = self:_GetOwner(territoryId)
 	local panels = if owner then self._HitsLeft[owner] else nil
 	local hitsLeft = if panels then panels[panel] else nil
-	if owner == nil or panels == nil or hitsLeft == nil or hitsLeft <= 0 then
+	if owner == nil or panels == nil or hitsLeft == nil or hitsLeft <= 0 or self._Eliminated[owner] then
 		return
 	end
 
@@ -175,16 +185,17 @@ function Module._OnPanelHit(self: DefenseRules, territoryId: Court.TerritoryId, 
 	end
 end
 
--- The last striker, unless that is the victim or nobody. With exactly one
--- opponent they are credited instead, so a 1v1 never has a self goal.
+-- The last striker, unless that is the victim, nobody, or a Participant already
+-- eliminated. With exactly one opponent left they are credited instead, so a
+-- Match down to two never has a self goal.
 function Module._GetCredit(self: DefenseRules, victim: Player, striker: Player?): Player?
-	if striker ~= nil and striker ~= victim then
+	if striker ~= nil and striker ~= victim and self._HitsLeft[striker] ~= nil and not self._Eliminated[striker] then
 		return striker
 	end
 
 	local opponent: Player? = nil
 	for player in self._HitsLeft do
-		if player ~= victim then
+		if player ~= victim and not self._Eliminated[player] then
 			if opponent ~= nil then
 				return nil
 			end
@@ -192,6 +203,13 @@ function Module._GetCredit(self: DefenseRules, victim: Player, striker: Player?)
 		end
 	end
 	return opponent
+end
+
+-- The side of the Player credited with the goal, who gets the ball first; with
+-- no credit, a random survivor's
+function Module._PickLaunchTarget(self: DefenseRules, survivors: { Player }, credited: Player?): Court.TerritoryId
+	local target = credited or survivors[self._Random:NextInteger(1, #survivors)]
+	return self._Court:GetTerritoryOf(target) :: Court.TerritoryId
 end
 
 function Module._OnGoal(self: DefenseRules, territoryId: Court.TerritoryId, panel: number, striker: Player?)
@@ -210,7 +228,6 @@ function Module._OnGoal(self: DefenseRules, territoryId: Court.TerritoryId, pane
 	local credited = self:_GetCredit(owner, striker)
 	-- Published for the victim's client: 0 means a self goal
 	self._Court.Model:SetAttribute(CourtAttributes.scorer(territoryId), if credited then credited.UserId else 0)
-	self.Eliminated:Fire(owner, credited)
 
 	local survivors: { Player } = {}
 	for player in self._HitsLeft do
@@ -218,10 +235,15 @@ function Module._OnGoal(self: DefenseRules, territoryId: Court.TerritoryId, pane
 			table.insert(survivors, player)
 		end
 	end
+
 	if #survivors > 1 then
+		self._Court:CloseTerritory(territoryId)
+		self._Court:Relaunch(self:_PickLaunchTarget(survivors, credited))
+		self.Eliminated:Fire(owner, credited)
 		return
 	end
 
+	self.Eliminated:Fire(owner, credited)
 	self._IsFinished = true
 	local winner = survivors[1]
 	self._Court:Stop()

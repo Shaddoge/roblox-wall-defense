@@ -95,8 +95,10 @@ local function onDashRequested(player: Player, requestId: unknown, direction: un
 
 	-- Checked after the arguments, so only a Participant with a Court is ever
 	-- recorded for the cooldown
+	local court = CourtActionGuard.getCourt(player)
 	local isAllowed = isValidDirection(direction)
-		and CourtActionGuard.getCourt(player) ~= nil
+		and court ~= nil
+		and not court:IsEliminated(player)
 		and CourtActionGuard.getAliveRoot(player) ~= nil
 		and tryUseCooldown(player)
 	if isAllowed then

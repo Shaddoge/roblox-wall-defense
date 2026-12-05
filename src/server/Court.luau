@@ -28,8 +28,8 @@ local WallDefenseConfig = require(ReplicatedStorage.Shared.WallDefenseConfig)
 local Module = {}
 Module.__index = Module
 
--- A Territory is named for the end wall it owns
-export type TerritoryId = "Far" | "Near"
+-- A Territory is named for the side of the Court it owns
+export type TerritoryId = BallSimulation.Wall
 
 -- A rectangle in Court space, with the same edges as BallSimulation.Bounds
 export type Area = {
@@ -42,25 +42,40 @@ export type Area = {
 type Territory = {
 	Area: Area,
 	Spawn: BasePart,
-	-- The parts of a Panels folder from the smallest X; nil when the Territory
-	-- has none and its end wall part is the one Panel
+	-- The parts of a Panels folder from the smallest coordinate along the side;
+	-- nil when the Territory has none and its wall part is the one Panel
 	PanelParts: { BasePart }?,
+	-- Closed by CloseTerritory: the side is a neutral reflecting wall
+	IsClosed: boolean,
 }
 
--- A Panel part's size and place before it was first lowered
+-- A Panel part's look and place before it was first lowered
 type PanelBase = {
 	Size: Vector3,
 	CFrame: CFrame,
+	Transparency: number,
+	CanCollide: boolean,
 }
 
 export type CourtOptions = {
-	-- Default: Wall when the model has Territories, else Reflect
-	FarBehavior: BallSimulation.EndWallBehavior?,
-	-- Default: Wall when the model has Territories, else Miss
-	NearBehavior: BallSimulation.EndWallBehavior?,
+	-- Default: Wall when the model has the side's Territory, else Reflect (Miss
+	-- on the near side of a Solo Court, which has no Territories)
+	FarBehavior: BallSimulation.PanelBehavior?,
+	NearBehavior: BallSimulation.PanelBehavior?,
+	-- Makes each Territory's Panels folder one Panel across the whole side, so a
+	-- Wall with Lives and a row of one-hit Panels can share a model
+	MergePanels: boolean?,
 }
 
-local TERRITORY_IDS: { TerritoryId } = { "Near", "Far" }
+-- The order Territories are handed out in
+local TERRITORY_IDS: { TerritoryId } = { "Near", "Far", "Left", "Right" }
+-- Which way each side faces away from the Court, in Court space (X, Z)
+local OUTWARD_DIRECTIONS: { [TerritoryId]: Vector2 } = {
+	Near = Vector2.new(0, 1),
+	Far = Vector2.new(0, -1),
+	Left = Vector2.new(-1, 0),
+	Right = Vector2.new(1, 0),
+}
 -- Rounding room when checking that one part lies inside another
 local CONTAINMENT_SLACK_STUDS = 0.01
 -- A broken Panel sinks to this height before it is hidden; a part cannot have zero size
@@ -73,14 +88,22 @@ local MIN_PANEL_HEIGHT_STUDS = 0.05
 	moving (before the first launch, or the Court is destroyed). NoHistory: no
 	course reaches the strike's moment.
 ]]
-export type StrikeResult = "Struck" | "OutOfRange" | "Missed" | "Stale" | "NotLaunched" | "NoHistory" | "InvalidAim"
+export type StrikeResult =
+	"Struck"
+	| "OutOfRange"
+	| "Missed"
+	| "Stale"
+	| "NotLaunched"
+	| "NoHistory"
+	| "InvalidAim"
+	| "Eliminated"
 
 -- A Wall hit (or Goal Area entry) that can still be canceled by a strike clicked before it
 type PendingHit = {
 	-- On the Court's simulation clock
 	Clock: number,
 	TerritoryId: TerritoryId,
-	-- Which Panel of that end, counting from 1 at the smallest X
+	-- Which Panel of that side, counting from 1 at the smallest coordinate along it
 	Panel: number,
 	-- Whoever struck the ball last when it hit, if anyone
 	Striker: Player?,
@@ -119,15 +142,20 @@ export type Court = typeof(setmetatable(
 		-- A Wall hit that no strike can cancel any more: the Territory and Panel
 		-- hit and the last striker, who is the Wall's owner for a self-hit
 		WallHitCommitted: Signal.Signal<TerritoryId, number, Player?>,
-		-- A Panel has been broken: that place in the end now has no Wall and its
+		-- A Panel has been broken: that place in the side now has no Wall and its
 		-- Goal Area is open. The Territory and the Panel
 		WallBroken: Signal.Signal<TerritoryId, number>,
+		-- A Territory has been closed (see CloseTerritory)
+		TerritoryClosed: Signal.Signal<TerritoryId>,
 		-- The ball reached a Goal Area and no strike can save it any more: the
 		-- Territory and the broken Panel it came through, and the last striker
 		GoalCommitted: Signal.Signal<TerritoryId, number, Player?>,
 		_Bounds: BallSimulation.Bounds,
-		-- Each end's Panel parts from the smallest X, matching the Panels in _Bounds
-		_PanelParts: { [TerritoryId]: { BasePart } },
+		-- The walls' inner faces as a rectangle: the whole Court
+		_Area: Area,
+		-- Each side's Panels from the smallest coordinate, matching the Panels in
+		-- _Bounds, each with the parts that stand for it (one, unless MergePanels)
+		_PanelParts: { [TerritoryId]: { { BasePart } } },
 		_PanelBase: { [BasePart]: PanelBase? },
 		-- The lowering still running, if any
 		_PanelTweens: { [BasePart]: Tween? },
@@ -138,6 +166,8 @@ export type Court = typeof(setmetatable(
 		_LaunchPosition: Vector2,
 		-- Solo Courts only; a Court with Territories spawns from them
 		_PlayerSpawn: BasePart?,
+		-- Where a Player whose Territory is closed stands; nil if the model has none
+		_SpectatorSpawn: BasePart?,
 		_Territories: { [TerritoryId]: Territory? },
 		_Owners: { [Player]: TerritoryId? },
 		_Ball: BallSimulation.State,
@@ -156,6 +186,8 @@ export type Court = typeof(setmetatable(
 		-- When the waiting ball missed, so a strike clicked before then can save it
 		_MissClock: number?,
 		_RelaunchAt: number?,
+		-- The side the pending relaunch goes toward; nil is the default (Near)
+		_RelaunchToward: TerritoryId?,
 		_Connection: RBXScriptConnection?,
 		_IsDestroyed: boolean,
 		_Trove: Trove.Trove,
@@ -186,7 +218,19 @@ local function isInside(inner: Area, outer: Area): boolean
 		and inner.NearZ <= outer.NearZ + slack
 end
 
--- The parts of the Territory's Panels folder from the smallest X; nil if it has none
+-- Court-space position along the side: X for Far and Near, Z for Left and Right
+local function getAlongSide(position: Vector3, id: TerritoryId): number
+	return if id == "Far" or id == "Near" then position.X else position.Z
+end
+
+-- Court-space range of a part along its side, assuming it is axis-aligned with the Floor
+local function getPanelPlacement(part: BasePart, frame: CFrame, id: TerritoryId): (number, number)
+	local center = getAlongSide(frame:PointToObjectSpace(part.Position), id)
+	local size = getAlongSide(part.Size, id)
+	return center - size / 2, center + size / 2
+end
+
+-- The parts of the Territory's Panels folder from the smallest coordinate along its side; nil if it has none
 local function readPanelParts(model: Model, territoryFolder: Instance, frame: CFrame, id: TerritoryId): { BasePart }?
 	local folder = territoryFolder:FindFirstChild("Panels")
 	if folder == nil then
@@ -205,7 +249,8 @@ local function readPanelParts(model: Model, territoryFolder: Instance, frame: CF
 	end
 
 	table.sort(parts, function(a: BasePart, b: BasePart)
-		return frame:PointToObjectSpace(a.Position).X < frame:PointToObjectSpace(b.Position).X
+		return getAlongSide(frame:PointToObjectSpace(a.Position), id)
+			< getAlongSide(frame:PointToObjectSpace(b.Position), id)
 	end)
 	return parts
 end
@@ -217,12 +262,21 @@ local function readTerritories(model: Model, frame: CFrame, courtArea: Area): { 
 		return nil
 	end
 
+	-- A misspelled side would otherwise be ignored and its wall left neutral
+	for _, child in folder:GetChildren() do
+		if OUTWARD_DIRECTIONS[child.Name :: TerritoryId] == nil then
+			error(`Court "{model.Name}" Territories may hold only children named for a side, found {child.Name}`)
+		end
+	end
+
 	local territories: { [TerritoryId]: Territory? } = {}
+	local count = 0
 	for _, id in TERRITORY_IDS do
 		local territoryFolder = folder:FindFirstChild(id)
 		if territoryFolder == nil then
-			error(`Court "{model.Name}" Territories needs a child named {id}`)
+			continue
 		end
+		count += 1
 
 		local areaPart = territoryFolder:FindFirstChild("Area")
 		local spawn = territoryFolder:FindFirstChild("Spawn")
@@ -249,32 +303,33 @@ local function readTerritories(model: Model, frame: CFrame, courtArea: Area): { 
 		territories[id] = {
 			Area = area,
 			Spawn = spawn,
-			PanelParts = readPanelParts(model, territoryFolder, frame, id :: TerritoryId),
+			PanelParts = readPanelParts(model, territoryFolder, frame, id),
+			IsClosed = false,
 		}
 	end
-	return territories
-end
 
--- Court-space X range of a part, assuming it is axis-aligned with the Floor
-local function getPanelPlacement(part: BasePart, frame: CFrame): (number, number)
-	local centerX = frame:PointToObjectSpace(part.Position).X
-	return centerX - part.Size.X / 2, centerX + part.Size.X / 2
+	if count < 2 then
+		error(`Court "{model.Name}" Territories needs at least two children named for a side`)
+	end
+	return territories
 end
 
 --[[
 	Reads the contract from the model: Floor sets the Court's frame, each wall
 	sets its side of the bounds by its inner face, and the walls must be
-	axis-aligned with the Floor. The options set what the ball does at the far
-	and near walls; unset, a Court with Territories makes both Walls and a Court
-	without them is the solo rally.
+	axis-aligned with the Floor. A side with a Territory is a Wall by default;
+	one without is a Reflect wall, apart from the near wall of a Court with no
+	Territories at all, the solo rally, which is a Miss. The options override
+	the far and near sides.
 
-	A Territories folder, if present, holds a child per TerritoryId, each with
-	an Area part (its extent, axis-aligned with the Floor, inside the walls) and
-	a Spawn part (inside the Area, whose rotation is the facing). It may also
-	hold a Panels folder of BaseParts, axis-aligned with the Floor, that are
-	that end's Panels: they must touch and together span the Court's width, and
-	the Panel number is their order from the smallest X. Without one, the end
-	wall part is the Territory's one Panel.
+	A Territories folder, if present, holds at least two children named for the
+	sides they own (Near, Far, Left, Right), each with an Area part (its extent,
+	axis-aligned with the Floor, inside the walls) and a Spawn part (inside the
+	Area, whose rotation is the facing). It may also hold a Panels folder of
+	BaseParts, axis-aligned with the Floor, that are that side's Panels: they
+	must touch and together span the side, and the Panel number is their order
+	from the smallest coordinate along it (X for Far and Near, Z for Left and
+	Right). Without one, the side's wall part is the Territory's one Panel.
 ]]
 function Module.new(model: Model, options: CourtOptions?): Court
 	local floor = getPart(model, "Floor")
@@ -289,55 +344,84 @@ function Module.new(model: Model, options: CourtOptions?): Court
 	local rightWall = getPart(model, "RightWall")
 	local farWall = getPart(model, "FarWall")
 	local nearWall = getPart(model, "NearWall")
+	local farInner = localPosition(farWall).Z + farWall.Size.Z / 2
+	local nearInner = localPosition(nearWall).Z - nearWall.Size.Z / 2
+	local leftInner = localPosition(leftWall).X + leftWall.Size.X / 2
+	local rightInner = localPosition(rightWall).X - rightWall.Size.X / 2
 	local bounds: BallSimulation.Bounds = {
-		MinX = localPosition(leftWall).X + leftWall.Size.X / 2,
-		MaxX = localPosition(rightWall).X - rightWall.Size.X / 2,
-		FarZ = localPosition(farWall).Z + farWall.Size.Z / 2,
-		NearZ = localPosition(nearWall).Z - nearWall.Size.Z / 2,
-		FarBackZ = localPosition(farWall).Z - farWall.Size.Z / 2,
-		NearBackZ = localPosition(nearWall).Z + nearWall.Size.Z / 2,
-		-- Replaced below, once the Territories say what each end does
-		FarPanels = {},
-		NearPanels = {},
+		-- The Panels are filled in below, once the Territories say what each side does
+		Far = { Inner = farInner, Back = localPosition(farWall).Z - farWall.Size.Z / 2, Panels = {} },
+		Near = { Inner = nearInner, Back = localPosition(nearWall).Z + nearWall.Size.Z / 2, Panels = {} },
+		Left = { Inner = leftInner, Back = localPosition(leftWall).X - leftWall.Size.X / 2, Panels = {} },
+		Right = { Inner = rightInner, Back = localPosition(rightWall).X + rightWall.Size.X / 2, Panels = {} },
 	}
+	local courtArea: Area = { MinX = leftInner, MaxX = rightInner, FarZ = farInner, NearZ = nearInner }
 
 	local config = WallDefenseConfig.Ball
 	local spawn = localPosition(ballSpawn)
 	local launchPosition = Vector2.new(spawn.X, spawn.Z)
-	local isInsideX = launchPosition.X >= bounds.MinX + config.Radius
-		and launchPosition.X <= bounds.MaxX - config.Radius
-	local isInsideZ = launchPosition.Y >= bounds.FarZ + config.Radius
-		and launchPosition.Y <= bounds.NearZ - config.Radius
+	local isInsideX = launchPosition.X >= leftInner + config.Radius and launchPosition.X <= rightInner - config.Radius
+	local isInsideZ = launchPosition.Y >= farInner + config.Radius and launchPosition.Y <= nearInner - config.Radius
 	if not (isInsideX and isInsideZ) then
 		error(`Court "{model.Name}" BallSpawn must lie inside the walls, clear of the ball's radius`)
 	end
 
-	local territories = readTerritories(model, frame, bounds)
-	local endBehavior: BallSimulation.EndWallBehavior = if territories then "Wall" else "Reflect"
-	local farBehavior = if options and options.FarBehavior then options.FarBehavior else endBehavior
-	local nearBehavior = if options and options.NearBehavior
-		then options.NearBehavior
-		else if territories then "Wall" else "Miss"
+	local territories = readTerritories(model, frame, courtArea)
+	local spectatorSpawn = model:FindFirstChild("SpectatorSpawn")
+	if spectatorSpawn ~= nil and not spectatorSpawn:IsA("BasePart") then
+		error(`Court "{model.Name}" SpectatorSpawn must be a BasePart`)
+	end
+	local overrides: { [TerritoryId]: BallSimulation.PanelBehavior? } = {}
+	if options then
+		overrides.Far = options.FarBehavior
+		overrides.Near = options.NearBehavior
+	end
+	local function getBehavior(id: TerritoryId): BallSimulation.PanelBehavior
+		local override = overrides[id]
+		if override ~= nil then
+			return override
+		end
+		if territories == nil then
+			-- The solo rally: the Player stands at the near wall, which is a Miss
+			return if id == "Near" then "Miss" else "Reflect"
+		end
+		return if territories[id] ~= nil then "Wall" else "Reflect"
+	end
 
-	-- An end wall is one Panel across the Court unless its Territory has a Panels folder
-	local panelParts: { [TerritoryId]: { BasePart } } = { Far = { farWall }, Near = { nearWall } }
-	local function buildPanels(id: TerritoryId, behavior: BallSimulation.EndWallBehavior): { BallSimulation.Panel }
+	-- A side is one Panel along its whole length unless its Territory has a Panels folder
+	local wallParts: { [TerritoryId]: BasePart } =
+		{ Far = farWall, Near = nearWall, Left = leftWall, Right = rightWall }
+	local panelParts: { [TerritoryId]: { { BasePart } } } = {}
+	local function buildPanels(id: TerritoryId): { BallSimulation.Panel }
+		local behavior = getBehavior(id)
 		local territory = if territories then territories[id] else nil
 		local parts = if territory then territory.PanelParts else nil
 		if parts == nil then
-			return BallSimulation.fullWidthPanels(bounds.MinX, bounds.MaxX, behavior)
+			panelParts[id] = { { wallParts[id] } }
+			if id == "Far" or id == "Near" then
+				return BallSimulation.fullWidthPanels(leftInner, rightInner, behavior)
+			end
+			return BallSimulation.fullWidthPanels(farInner, nearInner, behavior)
 		end
 
-		panelParts[id] = parts
 		local panels: { BallSimulation.Panel } = {}
+		panelParts[id] = {}
 		for _, part in parts do
-			local minX, maxX = getPanelPlacement(part, frame)
-			table.insert(panels, { MinX = minX, MaxX = maxX, Behavior = behavior })
+			local min, max = getPanelPlacement(part, frame, id)
+			table.insert(panels, { Min = min, Max = max, Behavior = behavior })
+			table.insert(panelParts[id], { part })
+		end
+
+		if options and options.MergePanels then
+			-- The first Panel starts the side and the last ends it
+			panels = BallSimulation.fullWidthPanels(panels[1].Min, panels[#panels].Max, behavior)
+			panelParts[id] = { parts }
 		end
 		return panels
 	end
-	bounds.FarPanels = buildPanels("Far", farBehavior)
-	bounds.NearPanels = buildPanels("Near", nearBehavior)
+	for _, id in TERRITORY_IDS do
+		BallSimulation.getSide(bounds, id).Panels = buildPanels(id)
+	end
 	BallSimulation.validateBounds(bounds, config.Radius)
 
 	local trove = Trove.new()
@@ -350,8 +434,10 @@ function Module.new(model: Model, options: CourtOptions?): Court
 		BallStopped = trove:Add(Signal.new() :: Signal.Signal<Vector2>),
 		WallHitCommitted = trove:Add(Signal.new() :: Signal.Signal<TerritoryId, number, Player?>),
 		WallBroken = trove:Add(Signal.new() :: Signal.Signal<TerritoryId, number>),
+		TerritoryClosed = trove:Add(Signal.new() :: Signal.Signal<TerritoryId>),
 		GoalCommitted = trove:Add(Signal.new() :: Signal.Signal<TerritoryId, number, Player?>),
 		_Bounds = bounds,
+		_Area = courtArea,
 		_PanelParts = panelParts,
 		_PanelBase = {},
 		_PanelTweens = {},
@@ -360,6 +446,7 @@ function Module.new(model: Model, options: CourtOptions?): Court
 		_FloorTop = floor.Size.Y / 2,
 		_LaunchPosition = launchPosition,
 		_PlayerSpawn = if territories then nil else getPart(model, "PlayerSpawn"),
+		_SpectatorSpawn = spectatorSpawn,
 		_Territories = territories or {},
 		_Owners = {},
 		-- At rest until Start launches it
@@ -374,6 +461,7 @@ function Module.new(model: Model, options: CourtOptions?): Court
 		_LastStrikeClock = nil,
 		_MissClock = nil,
 		_RelaunchAt = nil,
+		_RelaunchToward = nil,
 		_Connection = nil,
 		_IsDestroyed = false,
 		_Trove = trove,
@@ -383,8 +471,8 @@ function Module.new(model: Model, options: CourtOptions?): Court
 end
 
 --[[
-	The Territories this Court has, in the order Near then Far; empty for a Solo
-	Court.
+	The Territories this Court has, closed ones included, in the order Near,
+	Far, Left, Right; empty for a Solo Court.
 ]]
 function Module.GetTerritoryIds(self: Court): { TerritoryId }
 	local ids: { TerritoryId } = {}
@@ -398,11 +486,12 @@ end
 
 --[[
 	Gives the Territory to the Player. Returns false and changes nothing if the
-	Court has no such Territory or another Player owns it. A Player owns one
-	Territory, so a second call moves them.
+	Court has no such Territory, it is closed, or another Player owns it. A
+	Player owns one Territory, so a second call moves them.
 ]]
 function Module.AssignTerritory(self: Court, player: Player, id: TerritoryId): boolean
-	if self._Territories[id] == nil then
+	local territory = self._Territories[id]
+	if territory == nil or territory.IsClosed then
 		return false
 	end
 	for owner, ownedId in self._Owners do
@@ -423,7 +512,22 @@ function Module.GetTerritoryOf(self: Court, player: Player): TerritoryId?
 	return self._Owners[player]
 end
 
--- How many Panels the Territory's end wall has, 0 for a Territory the Court lacks
+-- Whether the Territory was closed; false for a Territory the Court lacks
+function Module.IsTerritoryClosed(self: Court, id: TerritoryId): boolean
+	local territory = self._Territories[id]
+	return territory ~= nil and territory.IsClosed
+end
+
+--[[
+	Whether the Player owns a Territory that has been closed: they are out of
+	the Match, may not strike and are no longer held to an Area.
+]]
+function Module.IsEliminated(self: Court, player: Player): boolean
+	local id = self._Owners[player]
+	return id ~= nil and self:IsTerritoryClosed(id)
+end
+
+-- How many Panels the Territory's side has, 0 for a Territory the Court lacks
 function Module.GetPanelCount(self: Court, id: TerritoryId): number
 	if self._Territories[id] == nil then
 		return 0
@@ -433,11 +537,12 @@ end
 
 --[[
 	How the Player's strikes are limited, or nil for none: in a Court with
-	exactly two Territories (a 1v1, including the last two Players of a Match
-	that shrank to one) a strike must keep part of its speed toward the
-	opposing Territory (see StrikeAim and Strike.DuelAimHalfAngleDegrees). Nil
-	for a Solo Court, a Player with no Territory, and Courts with more
-	Territories. Clients are sent the same rule in the Sync.
+	exactly two Territories (a 1v1) a strike must keep part of its speed toward
+	the opposing Territory (see StrikeAim and Strike.DuelAimHalfAngleDegrees).
+	Closed Territories still count, so a Match that shrank to two Players on a
+	larger Court keeps no limit. Nil for a Solo Court, a Player with no
+	Territory, and Courts with more Territories. Clients are sent the same rule
+	in the Sync.
 ]]
 function Module.GetAimRule(self: Court, player: Player): StrikeAim.AimRule?
 	local id = self._Owners[player]
@@ -445,13 +550,13 @@ function Module.GetAimRule(self: Court, player: Player): StrikeAim.AimRule?
 		return nil
 	end
 
-	-- The Near Territory defends the larger Z, so its opponent is toward -Z
-	local forward = if id == "Near" then Vector2.new(0, -1) else Vector2.new(0, 1)
-	return StrikeAim.newRule(forward, WallDefenseConfig.Strike.DuelAimHalfAngleDegrees)
+	-- Toward the opposing Territory, which in a 1v1 is across the Court
+	return StrikeAim.newRule(-OUTWARD_DIRECTIONS[id], WallDefenseConfig.Strike.DuelAimHalfAngleDegrees)
 end
 
 --[[
-	Where the Player's character goes: their Territory's Spawn, else the Solo
+	Where the Player's character goes: their Territory's Spawn (the model's
+	SpectatorSpawn, if it has one, once the Territory is closed), else the Solo
 	Court's PlayerSpawn. Errors if a Court with Territories is asked for a
 	Player who owns none, since no spawn is theirs.
 ]]
@@ -459,6 +564,10 @@ function Module.GetPlayerSpawn(self: Court, player: Player?): CFrame
 	local id = if player then self._Owners[player] else nil
 	local territory = if id then self._Territories[id] else nil
 	if territory ~= nil then
+		local spectatorSpawn = self._SpectatorSpawn
+		if territory.IsClosed and spectatorSpawn ~= nil then
+			return spectatorSpawn.CFrame
+		end
 		return territory.Spawn.CFrame
 	end
 
@@ -513,18 +622,23 @@ end
 -- Whether a world position lies inside the walls' inner faces, widened by
 -- marginStuds on every side. Height is not checked.
 function Module.ContainsPosition(self: Court, worldPosition: Vector3, marginStuds: number): boolean
-	return containsPoint(self._Bounds, self:ToCourtPosition(worldPosition), marginStuds)
+	return containsPoint(self._Area, self:ToCourtPosition(worldPosition), marginStuds)
 end
 
 --[[
 	Like ContainsPosition, but a Player who owns a Territory must stay in its
 	Area (the midline is the edge between two Areas). Anyone else is held to
-	the whole Court.
+	the whole Court. An eliminated Player is held to nothing, since they stand
+	outside the Court (see GetPlayerSpawn); their speed is still checked.
 ]]
 function Module.ContainsPositionFor(self: Court, player: Player, worldPosition: Vector3, marginStuds: number): boolean
+	if self:IsEliminated(player) then
+		return true
+	end
+
 	local id = self._Owners[player]
 	local territory = if id then self._Territories[id] else nil
-	local area = if territory then territory.Area else self._Bounds
+	local area = if territory then territory.Area else self._Area
 	return containsPoint(area, self:ToCourtPosition(worldPosition), marginStuds)
 end
 
@@ -573,6 +687,9 @@ function Module.TryStrike(
 
 	if self._IsDestroyed then
 		return "NotLaunched"
+	end
+	if self:IsEliminated(striker) then
+		return "Eliminated"
 	end
 
 	-- Written as not (>=) so a NaN counts as no rewind
@@ -699,6 +816,7 @@ function Module.Stop(self: Court)
 	self._Ball = { Position = position, Velocity = Vector2.zero }
 	self._MissClock = nil
 	self._RelaunchAt = nil
+	self._RelaunchToward = nil
 	table.clear(self._PendingHits)
 	self._PendingGoal = nil
 	self:_Record(self._Clock, position, Vector2.zero)
@@ -706,42 +824,101 @@ function Module.Stop(self: Court)
 end
 
 --[[
-	Breaks a Panel of the Territory's end wall (counting from 1 at the smallest
-	X): that place in the end stops reflecting and its Goal Area is open, so a
-	ball that reaches it is a Miss, held for Strike.GoalSaveSeconds before
-	GoalCommitted, while the other Panels keep reflecting. The Panel part stops
-	colliding at once, sinks to the ground over ClassicDefense.WallLowerSeconds,
-	then is hidden (the model belongs to the caller, who restores it by using a
-	fresh copy). Does nothing for a Territory or Panel the Court does not have
-	or a Panel that is already broken.
+	Relaunches the ball from the launch position toward the Territory's side
+	after Ball.RelaunchDelaySeconds, from now. For a ball that came to rest
+	behind a wall that no strike can save any more, such as after a goal in a
+	Match that goes on; strikes are refused as Missed until it launches. Does
+	nothing if the Court is not running or is destroyed, or if a relaunch is
+	already waiting.
 ]]
-function Module.BreakPanel(self: Court, id: TerritoryId, panel: number)
-	local part = self._PanelParts[id][panel]
-	if self._IsDestroyed or self._Territories[id] == nil or part == nil then
+function Module.Relaunch(self: Court, launchToward: TerritoryId)
+	if self._IsDestroyed or self._Connection == nil or self._RelaunchAt ~= nil then
 		return
 	end
 
-	local panels: { BallSimulation.Panel } = if id == "Far" then self._Bounds.FarPanels else self._Bounds.NearPanels
-	if panels[panel].Behavior == "Miss" then
+	self._RelaunchToward = launchToward
+	self._RelaunchAt = self._Clock + WallDefenseConfig.Ball.RelaunchDelaySeconds
+end
+
+--[[
+	Breaks a Panel of the Territory's side (counting from 1 at the smallest
+	coordinate along it): that place in the side stops reflecting and its Goal
+	Area is open, so a ball that reaches it is a Miss, held for
+	Strike.GoalSaveSeconds before GoalCommitted, while the other Panels keep
+	reflecting. The Panel's parts stop colliding at once, sink to the ground
+	over ClassicDefense.WallLowerSeconds, then are hidden (the model belongs to
+	the caller, who restores it by using a fresh copy). Does nothing for a
+	Territory or Panel the Court does not have, a closed Territory, or a Panel
+	that is already broken.
+]]
+function Module.BreakPanel(self: Court, id: TerritoryId, panel: number)
+	local territory = self._Territories[id]
+	local parts = self._PanelParts[id][panel]
+	if self._IsDestroyed or territory == nil or territory.IsClosed or parts == nil then
+		return
+	end
+
+	if BallSimulation.getSide(self._Bounds, id).Panels[panel].Behavior == "Miss" then
 		return
 	end
 	BallSimulation.setPanelBehavior(self._Bounds, id, panel, "Miss")
 
-	-- Off at once, so nobody is blocked by a Panel that is sinking
-	part.CanCollide = false
+	for _, part in parts do
+		-- Taken first, since the base remembers whether the part collided
+		self:_GetPanelBase(part)
+		-- Off at once, so nobody is blocked by a Panel that is sinking
+		part.CanCollide = false
+	end
 	self.WallBroken:Fire(id, panel)
 
-	local base = self:_GetPanelBase(part)
-	local tween = self:_PlayPanelTween(
-		part,
-		TweenInfo.new(WallDefenseConfig.ClassicDefense.WallLowerSeconds, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
-		self:_GetLoweredGoal(base, MIN_PANEL_HEIGHT_STUDS)
-	)
-	tween.Completed:Connect(function(state: Enum.PlaybackState)
-		if state == Enum.PlaybackState.Completed then
-			part.Transparency = 1
+	for _, part in parts do
+		local tween = self:_PlayPanelTween(
+			part,
+			TweenInfo.new(
+				WallDefenseConfig.ClassicDefense.WallLowerSeconds,
+				Enum.EasingStyle.Quad,
+				Enum.EasingDirection.In
+			),
+			self:_GetLoweredGoal(self:_GetPanelBase(part), MIN_PANEL_HEIGHT_STUDS)
+		)
+		tween.Completed:Connect(function(state: Enum.PlaybackState)
+			if state == Enum.PlaybackState.Completed then
+				part.Transparency = 1
+			end
+		end)
+	end
+end
+
+--[[
+	Closes the Territory: its side becomes a neutral reflecting wall, as for an
+	eliminated Player. Every Panel reflects again, broken ones included, and its
+	parts stand back up to their full height and collide. Held Wall hits on the
+	side are dropped, since a neutral wall costs nobody anything. Fires
+	TerritoryClosed. Does nothing for a Territory the Court does not have or
+	one already closed. The Territory keeps its owner and its place in the
+	Court's list, so a Match that shrinks keeps the same layout.
+]]
+function Module.CloseTerritory(self: Court, id: TerritoryId)
+	local territory = self._Territories[id]
+	if self._IsDestroyed or territory == nil or territory.IsClosed then
+		return
+	end
+
+	territory.IsClosed = true
+	local pendingHits = self._PendingHits
+	for index = #pendingHits, 1, -1 do
+		if pendingHits[index].TerritoryId == id then
+			table.remove(pendingHits, index)
 		end
-	end)
+	end
+
+	for panel, parts in self._PanelParts[id] do
+		BallSimulation.setPanelBehavior(self._Bounds, id, panel, "Reflect")
+		for _, part in parts do
+			self:_RaisePanel(part)
+		end
+	end
+	self.TerritoryClosed:Fire(id)
 end
 
 --[[
@@ -750,21 +927,24 @@ end
 	rule does not read the part, so only the look and the avatars' collision
 	change. The share is measured from the model's own height, so repeated
 	calls never compound. Does nothing for a Territory or Panel the Court does
-	not have or a Panel that is broken.
+	not have, a closed Territory, or a Panel that is broken.
 ]]
 function Module.SetPanelHeight(self: Court, id: TerritoryId, panel: number, fraction: number, seconds: number)
-	local part = self._PanelParts[id][panel]
-	if self._IsDestroyed or self._Territories[id] == nil or part == nil or not part.CanCollide then
+	local territory = self._Territories[id]
+	local parts = self._PanelParts[id][panel]
+	if self._IsDestroyed or territory == nil or territory.IsClosed or parts == nil or not parts[1].CanCollide then
 		return
 	end
 
-	local base = self:_GetPanelBase(part)
-	local height = base.Size.Y * math.clamp(fraction, 0, 1)
-	self:_PlayPanelTween(
-		part,
-		TweenInfo.new(seconds, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-		self:_GetLoweredGoal(base, height)
-	)
+	for _, part in parts do
+		local base = self:_GetPanelBase(part)
+		local height = base.Size.Y * math.clamp(fraction, 0, 1)
+		self:_PlayPanelTween(
+			part,
+			TweenInfo.new(seconds, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			self:_GetLoweredGoal(base, height)
+		)
+	end
 end
 
 --[[
@@ -792,11 +972,14 @@ function Module._Launch(self: Court, launchToward: TerritoryId?)
 	local config = WallDefenseConfig.Ball
 	local sideways = self._Random:NextNumber(-config.LaunchSpread, config.LaunchSpread)
 	-- Default toward the near wall, where a solo Player stands
-	local direction = Vector2.new(sideways, if launchToward == "Far" then -1 else 1)
+	local outward = OUTWARD_DIRECTIONS[launchToward or "Near"]
+	-- The spread is across the direction of the launch
+	local direction = outward + Vector2.new(outward.Y, outward.X) * sideways
 
 	self._Ball = BallSimulation.new(self._LaunchPosition, direction, config.Speed)
 	self._MissClock = nil
 	self._RelaunchAt = nil
+	self._RelaunchToward = nil
 	self._PendingGoal = nil
 	-- A new ball has no striker, and no strike on it can come before the launch
 	self._LastStriker = nil
@@ -817,14 +1000,39 @@ function Module._Record(self: Court, clock: number, position: Vector2, velocity:
 	end
 end
 
--- A part's size and place from before its first lowering, so a later share never compounds
+-- A part's look and place from before its first lowering, so a later share never compounds
 function Module._GetPanelBase(self: Court, part: BasePart): PanelBase
 	local base = self._PanelBase[part]
 	if base == nil then
-		base = { Size = part.Size, CFrame = part.CFrame }
+		base = {
+			Size = part.Size,
+			CFrame = part.CFrame,
+			Transparency = part.Transparency,
+			CanCollide = part.CanCollide,
+		}
 		self._PanelBase[part] = base
 	end
 	return base
+end
+
+-- Stands a lowered or broken part back up as it was; one never lowered is still standing
+function Module._RaisePanel(self: Court, part: BasePart)
+	local base = self._PanelBase[part]
+	if base == nil then
+		return
+	end
+
+	part.CanCollide = base.CanCollide
+	part.Transparency = base.Transparency
+	self:_PlayPanelTween(
+		part,
+		TweenInfo.new(
+			WallDefenseConfig.ClassicDefense.WallLowerSeconds,
+			Enum.EasingStyle.Quad,
+			Enum.EasingDirection.Out
+		),
+		self:_GetLoweredGoal(base, base.Size.Y)
+	)
 end
 
 -- Tween goal for a part of the given height with its bottom fixed
@@ -860,14 +1068,10 @@ function Module._HoldWallHit(self: Court, clock: number, event: BallSimulation.E
 		return
 	end
 
-	local wall = event.Wall
-	local panel = event.Panel
-	if (wall == "Far" or wall == "Near") and panel ~= nil then
-		table.insert(
-			self._PendingHits,
-			{ Clock = clock, TerritoryId = wall, Panel = panel, Striker = self._LastStriker }
-		)
-	end
+	table.insert(
+		self._PendingHits,
+		{ Clock = clock, TerritoryId = event.Wall, Panel = event.Panel, Striker = self._LastStriker }
+	)
 end
 
 --[[
@@ -893,7 +1097,7 @@ function Module._CommitHits(self: Court)
 end
 
 --[[
-	A miss ends the rally. At the end of a Territory it is a Goal Area entry,
+	A miss ends the rally. At a Territory's side it is a Goal Area entry,
 	held for Strike.GoalSaveSeconds (see _CommitHits) and never relaunched, since
 	it can only happen once the Wall is gone. Anywhere else the ball relaunches
 	after a delay from relaunchFrom.
@@ -901,9 +1105,8 @@ end
 function Module._OnMiss(self: Court, missClock: number, relaunchFrom: number, event: BallSimulation.Event)
 	self._MissClock = missClock
 	local wall = event.Wall
-	local panel = event.Panel
-	if (wall == "Far" or wall == "Near") and panel ~= nil and self._Territories[wall] ~= nil then
-		self._PendingGoal = { Clock = missClock, TerritoryId = wall, Panel = panel, Striker = self._LastStriker }
+	if self._Territories[wall] ~= nil then
+		self._PendingGoal = { Clock = missClock, TerritoryId = wall, Panel = event.Panel, Striker = self._LastStriker }
 	else
 		self._RelaunchAt = relaunchFrom + WallDefenseConfig.Ball.RelaunchDelaySeconds
 	end
@@ -960,7 +1163,7 @@ function Module._Step(self: Court, stepSeconds: number)
 	local relaunchAt = self._RelaunchAt
 	if relaunchAt ~= nil then
 		if self._Clock >= relaunchAt then
-			self:_Launch()
+			self:_Launch(self._RelaunchToward)
 		end
 		return
 	end

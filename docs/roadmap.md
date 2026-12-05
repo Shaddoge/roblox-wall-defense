@@ -30,7 +30,15 @@ Mechanics and acceptance tests are in [gameplay-rules.md](gameplay-rules.md). De
   - [x] 5. Test Match mode in config.
   - [x] 6. Feedback: per-Panel hit flash, broken Panel, Danger Zone strip.
   - [x] 7. Two-client Studio playtest of B-1 to B-11.
-- [ ] **0.4 — FFA ← current.** Four-player validation, then three-player fairness and layout; survivors keep state and eliminated walls become neutral.
+- [ ] **0.4 — FFA ← current.** Four-player validation, then three-player fairness and layout; survivors keep state and eliminated walls become neutral. Acceptance tests F-1 to F-11 in [gameplay-rules.md](gameplay-rules.md); plan in [architecture.md](architecture.md#ffa-04-approved-plan-2026-12-05). One step per review:
+  - [x] 1. Plan, decisions and acceptance tests in the docs.
+  - [x] 2. Ball rule: N sides in `BallSimulation`.
+  - [x] 3. One four-side FFA Court model for both modes (one Wall with 2 HP, or three Panels with 1 HP) and `CloseTerritory` in `Court`.
+  - [x] 4. `DefenseRules` for 3 to 4 Participants: closing the eliminated side, relaunch, credit.
+  - [x] 5. Test Match Player count in config; eliminated Players kept out of play.
+  - [ ] 6. Feedback for N sides, including the launch direction arrow and slow first launch.
+  - [ ] 7. Four-player Studio playtest of F-1 to F-9.
+  - [ ] 8. Three-player layout and fairness (F-10).
 - [ ] **0.5 — Experimental mechanics.** Evaluate parry, empowered strike, ball speed changes and mobile aiming.
 - [ ] **0.6 — Scaling.** Validate 5 to 8 Participants and alternate geometry; tune pacing and readability.
 - [ ] **0.7 — Arena integration.** Register the real modes, queue and Rewards; practice while queued; Free Battle design; disconnect and requeue; repeated and isolated Sewdssions. Also: site the Arena near the Lobby with spectator walls, opaque low and half transparent high (see [gameplay-rules.md](docs/gameplay-rules.md#future-arena-spectator-view-2026-12-05-for-07)).

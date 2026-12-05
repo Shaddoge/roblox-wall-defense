@@ -74,7 +74,7 @@ Placeholder: `src/world/DuelCourt.model.json`, a Venue with `VenueId = "DuelCour
 
 | Child | Type | Contract |
 | --- | --- | --- |
-| `Territories.Near`, `Territories.Far` | Folder | One per Territory, named for the end wall it owns. Both are required once `Territories` exists. |
+| `Territories.Near`, `Territories.Far`, `Territories.Left`, `Territories.Right` | Folder | One per Territory, named for the side of the Court it owns. At least two are required once `Territories` exists, and any other name is an error. A side with no Territory is a plain reflecting wall (the Duel Court has only `Near` and `Far`). |
 | `Territories.<Id>.Area` | BasePart | The Territory's extent. Axis-aligned with `Floor` and inside the walls' inner faces; a Player assigned the Territory is held to it (height is not checked). The two Areas meet at the midline. |
 | `Territories.<Id>.Spawn` | BasePart, tag `VenueSpawn` | Inside its `Area`. The character is placed 3 studs above its `CFrame`, so its rotation is the facing: `Near` unrotated faces the far wall, `Far` is turned 180 degrees. |
 | `Midline` | BasePart, anchored | Optional and unread by code. A collidable barrier on the line between the Areas that keeps characters apart; the ball is not an Instance, so it passes through. |
@@ -92,6 +92,19 @@ Placeholder: `src/world/BreakthroughCourt.model.json`, a Venue with `VenueId = "
 The Panel parts are the solid, visible wall: each breaks on its own (collider off at once, then it sinks and hides) and each can be lowered by hits. `FarWall` and `NearWall` still give the end line (the ball's Miss line is their inner face, which the Panels' inner faces must match), so the placeholder keeps them invisible and non-colliding. Set `ModelStreamingMode` to Atomic, as for the other Courts.
 
 **Drawn by the client, for both Territory Courts** (Duel and Breakthrough; see `CourtFeedback`): one Danger Zone strip behind each end, across the whole width (it lights up once any Panel of that end is broken), and an outline of each Territory's `Area` on the floor. Neither is part of the model. They take their color from the Territory's first Panel part, else its `<Wall>Wall` part, so recoloring a Wall recolors its strip and outline (the placeholders use blue for Far and red for Near). `Area` must be axis-aligned with `Floor`, since its `Size` X and Z are read as the outline's extent.
+
+## Wall Defense FFA Court
+
+Placeholder: `src/world/FfaCourt.model.json`, a Venue with `VenueId = "FfaCourt"`, read by `Court.new(model, options)` at Z 3000. It is the model both modes will share in 0.4: a square 60 studs a side with all four Territories, each with three Panels. The Test Match plays on it with 3 or 4 Players (`WallDefenseConfig.TestMatch.Players`); `TestMatchService` parks the template in `ServerStorage` like the other Courts.
+
+It follows the Breakthrough Court's contract with these differences:
+
+- `Territories` holds `Near`, `Far`, `Left` and `Right`. Territory ids are the side names, so Panels of `Left` and `Right` are numbered from the smallest **Z** (Panels of `Near` and `Far` from the smallest X), and a Panel part's range along the side is read from its `Size` X or Z accordingly.
+- The four wall parts (`FarWall`, `NearWall`, `LeftWall`, `RightWall`) only give each side's inner and back faces, so the placeholder keeps them invisible and non-colliding. The Panel parts are the visible walls and their inner faces match the wall parts'.
+- Each `Area` is a 60 by 15 stud strip along its side, so the strips overlap at the corners. The `Spawn` is 8 studs from its wall, turned to face the middle (`Near` unrotated, `Far` 180, `Left` -90, `Right` 90 degrees about Y).
+- `Court.new` takes `MergePanels = true` for Classic Defense: a Territory's three Panel parts become one Panel across the side with the three parts standing for it, so it breaks, lowers and rises as one wall. Without it each part is its own Panel (Breakthrough).
+- `SpectatorSpawn` (optional BasePart, tag `VenueSpawn`): where an eliminated Player stands (`Court:GetPlayerSpawn` returns it once their Territory is closed). The placeholder is a 12 by 12 platform beside the Right wall (X 40 to 52), level with the floor, since the Court floats and has nothing around it. An eliminated Player is not held to an Area (`Court:ContainsPositionFor`), only to the speed check.
+- `Court:CloseTerritory(id)` turns a side into a neutral reflecting wall: every Panel reflects, and its parts stand back up to full height and collide.
 
 ## Replacing a placeholder with a Blender model
 

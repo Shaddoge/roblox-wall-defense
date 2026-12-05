@@ -22,7 +22,7 @@ export type EventKind = "Launch" | "Bounce" | "WallHit" | "Strike" | "Miss" | "C
 export type Event = {
 	Kind: EventKind,
 	-- Only for WallBroken
-	Wall: ("Far" | "Near")?,
+	Wall: BallSimulation.Wall?,
 	-- Only for WallBroken: counting from 1 at the smallest X, as BallSimulation.Event
 	Panel: number?,
 	Position: Vector2,

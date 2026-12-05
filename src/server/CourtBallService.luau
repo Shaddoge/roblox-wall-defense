@@ -43,7 +43,7 @@ local function sendEvent(
 	kind: CourtBallMessage.EventKind,
 	position: Vector2,
 	velocity: Vector2,
-	wall: ("Far" | "Near")?,
+	wall: Court.TerritoryId?,
 	panel: number?
 )
 	local message: CourtBallMessage.Event = {

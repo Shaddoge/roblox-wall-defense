@@ -97,17 +97,17 @@ local BANNER_OUT_INFO = TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDi
 local player = Players.LocalPlayer
 
 local function getWallZ(bounds: BallSimulation.Bounds, wall: WallId): number
-	return if wall == "Far" then bounds.FarZ else bounds.NearZ
+	return if wall == "Far" then bounds.Far.Inner else bounds.Near.Inner
 end
 
 local function getEndPanels(bounds: BallSimulation.Bounds, wall: WallId): { BallSimulation.Panel }
-	return if wall == "Far" then bounds.FarPanels else bounds.NearPanels
+	return BallSimulation.getSide(bounds, wall).Panels
 end
 
 -- The Panel a ball with its center at this X meets; an edge takes the first, as the rule does
 local function getPanelIndexAt(panels: { BallSimulation.Panel }, x: number): number
 	for index, panel in panels do
-		if x <= panel.MaxX then
+		if x <= panel.Max then
 			return index
 		end
 	end
@@ -167,8 +167,8 @@ local function fitMarker(self: CourtFeedback, panelView: PanelView, wall: WallId
 		centerY = self._Frame:PointToObjectSpace(part.Position).Y
 	end
 
-	panelView.Marker.Size = Vector3.new(panel.MaxX - panel.MinX, height, MARKER_THICKNESS_STUDS)
-	panelView.Marker.CFrame = self._Frame * CFrame.new((panel.MinX + panel.MaxX) / 2, centerY, z)
+	panelView.Marker.Size = Vector3.new(panel.Max - panel.Min, height, MARKER_THICKNESS_STUDS)
+	panelView.Marker.CFrame = self._Frame * CFrame.new((panel.Min + panel.Max) / 2, centerY, z)
 end
 
 -- Lit once any of the end's Panels is broken, since a ball can then go behind the wall
@@ -201,14 +201,15 @@ end
 local function createZone(self: CourtFeedback, wall: WallId, color: Color3): Part
 	local depth = WallDefenseConfig.Feedback.DangerZone.DepthStuds
 	-- Starts at the Wall's back face, where a ball is behind it
-	local startZ = if wall == "Far" then self._Bounds.FarBackZ else self._Bounds.NearBackZ
+	local startZ = if wall == "Far" then self._Bounds.Far.Back else self._Bounds.Near.Back
 	-- Behind a Wall is away from the Court's middle
 	local centerZ = startZ + (if wall == "Far" then -depth / 2 else depth / 2)
 
 	local bounds = self._Bounds
 	local zone = createPart(`{wall}DangerZone`, color, 1)
-	zone.Size = Vector3.new(bounds.MaxX - bounds.MinX, ZONE_THICKNESS_STUDS, depth)
-	zone.CFrame = self._Frame * CFrame.new((bounds.MinX + bounds.MaxX) / 2, self._FloorTop + FLOOR_LIFT_STUDS, centerZ)
+	zone.Size = Vector3.new(bounds.Right.Inner - bounds.Left.Inner, ZONE_THICKNESS_STUDS, depth)
+	zone.CFrame = self._Frame
+		* CFrame.new((bounds.Left.Inner + bounds.Right.Inner) / 2, self._FloorTop + FLOOR_LIFT_STUDS, centerZ)
 	zone.Parent = self._Parent
 	return zone
 end
@@ -277,7 +278,11 @@ local function createWall(self: CourtFeedback, wall: WallId): WallView
 	anchor.Transparency = 1
 	anchor.Size = Vector3.one
 	anchor.CFrame = self._Frame
-		* CFrame.new((bounds.MinX + bounds.MaxX) / 2, self._FloorTop + NAME_HEIGHT_STUDS, getWallZ(bounds, wall))
+		* CFrame.new(
+			(bounds.Left.Inner + bounds.Right.Inner) / 2,
+			self._FloorTop + NAME_HEIGHT_STUDS,
+			getWallZ(bounds, wall)
+		)
 	anchor.Parent = self._Parent
 
 	local gui = Instance.new("BillboardGui")
@@ -476,7 +481,7 @@ end
 ]]
 function Module.FlashWallAt(self: CourtFeedback, position: Vector2)
 	local bounds = self._Bounds
-	local wall: WallId = if math.abs(position.Y - bounds.FarZ) < math.abs(position.Y - bounds.NearZ)
+	local wall: WallId = if math.abs(position.Y - bounds.Far.Inner) < math.abs(position.Y - bounds.Near.Inner)
 		then "Far"
 		else "Near"
 	local wallView = self._Walls[wall]
