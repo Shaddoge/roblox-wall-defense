@@ -100,7 +100,8 @@ All are starting guesses. They live in `src/shared/WallDefenseConfig.luau`, neve
 | Strike cooldown | 0.4 | Proposed. No strike window yet: the server decides the strike when the request arrives |
 | Strike rewind limit | 0.2 | Proposed. Longest the server looks back to judge a strike, in seconds; trades fairness against Players with more latency |
 | Strike position error limit | 16 | Proposed placeholder. Furthest the reported position may be from the server's copy of the Player, in studs; also the size of the cheating loophole |
-| Strike server tolerance | 1 | Proposed. Studs the server allows over the strike radius |
+| Strike server tolerance | 2 | Proposed. Studs the server allows over the strike radius |
+| Strike client tolerance | 1 | Proposed. Studs over the strike radius within which the client predicts a hit; kept a stud below the server's so a predicted hit is never refused |
 | Strike server cooldown slack | 0.1 | Proposed. Seconds taken off the cooldown the server enforces, so network jitter cannot refuse a legal swing |
 | Dash duration, peak speed, curve exponent | 0.3, 100, 1.5 | **Experimental.** Ideal distance 12 (was 16 at a constant 80) |
 | Dash walk handoff start | 0.5 | **Experimental.** Share of the duration at which held move input starts blending in |

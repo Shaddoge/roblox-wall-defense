@@ -44,6 +44,7 @@ end
 
 local function setBall(court: any, position: Vector2, velocity: Vector2)
 	court._Ball = { Position = position, Velocity = velocity }
+	court._MissClock = nil
 	court._RelaunchAt = nil
 	table.clear(court._History)
 	court:_Record(court._Clock, position, velocity)

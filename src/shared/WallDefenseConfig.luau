@@ -39,6 +39,11 @@ export type WallDefenseConfig = {
 		-- Extra reach the server allows over Radius, so a hit at the ring's edge
 		-- is not lost to rounding or a few milliseconds of clock error
 		ServerToleranceStuds: number,
+		-- Extra reach over Radius within which the client predicts a hit. Keep it
+		-- below ServerToleranceStuds by more than the client's and server's
+		-- disagreement about where the ball is (about a stud at strike speed), so
+		-- a strike the client predicts is never refused and rubber-banded.
+		ClientToleranceStuds: number,
 		-- Taken off the cooldown the server enforces, so network jitter cannot
 		-- refuse a swing the client was allowed to send
 		ServerCooldownSlackSeconds: number,
@@ -112,17 +117,18 @@ local Module: WallDefenseConfig = {
 		Radius = 1.5,
 		Height = 2.5,
 		Speed = 40,
-		StrikeSpeedMultiplier = 1.25,
+		StrikeSpeedMultiplier = 1.5,
 		BounceSpeedLoss = 5,
 		RelaunchDelaySeconds = 1,
 		LaunchSpread = 0.35,
 	},
 	Strike = {
-		Radius = 8,
+		Radius = 6,
 		CooldownSeconds = 0.4,
 		MaxRewindSeconds = 0.2,
 		MaxPositionErrorStuds = 16,
-		ServerToleranceStuds = 1,
+		ServerToleranceStuds = 2,
+		ClientToleranceStuds = 1,
 		ServerCooldownSlackSeconds = 0.1,
 	},
 	Dash = {
@@ -182,6 +188,7 @@ requirePositive(Module.Strike.CooldownSeconds, "Strike CooldownSeconds")
 requirePositive(Module.Strike.MaxRewindSeconds, "Strike MaxRewindSeconds")
 requirePositive(Module.Strike.MaxPositionErrorStuds, "Strike MaxPositionErrorStuds")
 requirePositive(Module.Strike.ServerToleranceStuds, "Strike ServerToleranceStuds")
+requirePositive(Module.Strike.ClientToleranceStuds, "Strike ClientToleranceStuds")
 requirePositive(Module.Strike.ServerCooldownSlackSeconds, "Strike ServerCooldownSlackSeconds")
 -- The slack must leave a cooldown, since a Cooldown cannot last 0 seconds
 if Module.Strike.ServerCooldownSlackSeconds >= Module.Strike.CooldownSeconds then

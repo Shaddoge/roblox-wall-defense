@@ -2,6 +2,30 @@
 
 Newest entry first. Each entry records what was observed, what changed because of it, and the next test. Fun is judged by the developer; record the verdict in their words, not as a claim.
 
+## 2026-12-05: Edge strikes, late saves and the strike ring
+
+**Developer traces (their sessions, about 100 to 140 ms message age; client lines only):**
+
+1. Click `…565.543`: the client measured 9.089 studs against a reach of 9, so it did not predict. The server accepted, and the `Strike` snapped 22 studs (`blended=false`).
+2. Click `…691.890` (radius now 6): the client measured 7.156 against 7 and did not predict. The server accepted. The `Strike` now blended, but the first frames still moved 6.1 studs.
+3. Click `…208.188`: the client measured 6.924 against 7 and predicted. The server refused, and the `Correct` slid 25.7 studs. The developer saw it as "a sudden speed launch upon bouncing off from the wall".
+4. Click `…501.055`, WiFi simulation: the client measured 4.7 studs and predicted. The server's `Miss` was stamped 0.12 s after the click and the `Correct` 16 ms later. The strike arrived just after the miss was committed and was refused by the committed-Miss barrier. The `Miss` snapped 19.9 studs.
+
+**Reading:** the client's and server's pictures of the ball differ by up to about a stud at strike speed, so a single shared reach can go either way at its edge. Case 4 was a legal save refused by policy, not by range.
+
+**Changed:**
+- **Tolerances:** the client predicts up to `Radius + Strike.ClientToleranceStuds` (1). The server accepts up to `Radius + Strike.ServerToleranceStuds`, raised from 1 to 2. A predicted hit should never be refused. A click 1 to 2 studs outside the client's reach can still be accepted unpredicted and slide.
+- **Blending:** a `Strike` now always slides, like a `Correct`. An offset above 4 studs decays with a 0.15 s time constant instead of 0.07.
+- **Late saves (developer-approved):** see [architecture.md](architecture.md), item 3 of the strike synchronization findings. The client also ignores a `Miss` while a predicted strike is unanswered.
+- **Strike ring:** the range indicator is a hollow outline 0.4 studs wide, not a filled disc.
+- **Shift lock aims where the avatar faces** (strike, and a dash with no move input).
+
+**Observed (Studio solo playtest through the MCP, `StrikeReproHarness.nearMiss` and `TryStrike` called directly):** a strike rewound 0.15 s, to before a miss committed 0.07 s earlier, was `Struck`. The relaunch was canceled and the ball left at 60. A strike with no rewind after the miss was `Missed`, and the relaunch stayed scheduled.
+
+**Not checked:** the developer's feel for cases 1 to 4 after the changes; how the ring reads on mobile; the server-side `S decision` lines for these traces.
+
+**Next test:** with the trace on and WiFi simulation, dash and strike near the wall and at the ring's edge. A `predict=Predicted` should be followed by a `Strike`, never a `Correct`.
+
 ## 2026-12-05: Directional dash, step 2 (validation and corrections)
 
 **Built:** `RequestId` on `RequestDash`, `DashResolved` answers, a bounded server cooldown schedule, and `MovementGuard` (movement budget, Court containment, corrections). See [architecture.md](architecture.md#step-2-as-built).

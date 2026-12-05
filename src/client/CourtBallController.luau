@@ -76,6 +76,10 @@ local PULSE_GROWTH = 0.4
 local MAX_CATCH_UP_SECONDS = 0.5
 -- A correction decays by a factor of e every this many seconds
 local OFFSET_TIME_CONSTANT_SECONDS = 0.07
+-- A large correction (a strike answered the other way than predicted) decays
+-- slower, or its first frames cover several studs and still read as a jump
+local LARGE_OFFSET_STUDS = 4
+local LARGE_OFFSET_TIME_CONSTANT_SECONDS = 0.15
 -- A correction this large is a real disagreement, shown as it is instead of slid
 local MAX_BLENDED_OFFSET_STUDS = 8
 -- Closer than this the arrow's direction is meaningless
@@ -183,9 +187,9 @@ local function predictStrike(view: View, aim: Vector3): string
 	end
 
 	-- Out of range the swing misses, so the ball is left alone. The reach is
-	-- the server's, tolerance included, not the ring's: a swing the server
-	-- would accept but the client did not predict jumps when the answer lands.
-	local reach = WallDefenseConfig.Strike.Radius + WallDefenseConfig.Strike.ServerToleranceStuds
+	-- inside the server's, so a predicted strike is never refused (see
+	-- Strike.ClientToleranceStuds).
+	local reach = WallDefenseConfig.Strike.Radius + WallDefenseConfig.Strike.ClientToleranceStuds
 	if (getDrawnPosition(view) - playerPosition).Magnitude > reach then
 		return "OutOfRange"
 	end
@@ -242,7 +246,7 @@ local function traceStrike(view: View, aim: Vector3, clickTime: number)
 		"drawnDist",
 		if playerPosition then (drawn - playerPosition).Magnitude else nil,
 		"reach",
-		WallDefenseConfig.Strike.Radius + WallDefenseConfig.Strike.ServerToleranceStuds,
+		WallDefenseConfig.Strike.Radius + WallDefenseConfig.Strike.ClientToleranceStuds,
 		"pending",
 		pendingBefore,
 		"lastMsg",
@@ -260,7 +264,10 @@ local function renderStep(view: View, deltaSeconds: number)
 	local radius = WallDefenseConfig.Ball.Radius
 	BallSimulation.step(view.State, deltaSeconds, view.Bounds, WallDefenseConfig.Ball)
 
-	view.Offset *= math.exp(-deltaSeconds / OFFSET_TIME_CONSTANT_SECONDS)
+	local timeConstant = if view.Offset.Magnitude > LARGE_OFFSET_STUDS
+		then LARGE_OFFSET_TIME_CONSTANT_SECONDS
+		else OFFSET_TIME_CONSTANT_SECONDS
+	view.Offset *= math.exp(-deltaSeconds / timeConstant)
 	if view.Offset.Magnitude < 0.01 then
 		view.Offset = Vector2.zero
 	end
@@ -372,23 +379,28 @@ local function onCourtBallMessage(message: CourtBallMessage.Message)
 	end
 
 	--[[
-		While a predicted strike is unanswered, a Bounce comes from the course the
-		strike replaced: the server sends its Strike before any bounce of the new
-		course, on the same remote. That Strike already includes the bounce, so
-		applying the Bounce would only undo the prediction until it arrives.
+		While a predicted strike is unanswered, a Bounce or Miss comes from the
+		course the strike replaced: the server sends its Strike before any event
+		of the new course, on the same remote. That Strike already includes them,
+		so applying one would only undo the prediction until it arrives. A Miss
+		the strike came too late to save is answered by a Correct that slides the
+		ball there instead.
 	]]
-	if event.Kind == "Bounce" and view.PendingPredictions > 0 then
+	local isStaleEvent = event.Kind == "Bounce" or event.Kind == "Miss"
+	if isStaleEvent and view.PendingPredictions > 0 then
 		if StrikeTrace.isEnabled() then
-			StrikeTrace.log("C", "message", "kind", "Bounce", "sent", event.Time, "ignored", "PendingStrike")
+			StrikeTrace.log("C", "message", "kind", event.Kind, "sent", event.Time, "ignored", "PendingStrike")
 		end
 		return
 	end
 
 	-- A launch moves the ball to a new place, so it is the one course change that is never blended
 	local isBlended = event.Kind ~= "Launch" and event.Kind ~= "Miss"
-	-- A refusal can leave the ball far from where the Player's strike sent it,
-	-- and a slide over a few frames reads better than a teleport
-	local maxBlendedStuds = if event.Kind == "Correct" then math.huge else MAX_BLENDED_OFFSET_STUDS
+	-- A refusal, or a strike the client judged out of range and the server
+	-- accepted, can leave the ball far from where this client drew it, and a
+	-- slide over a few frames reads better than a teleport
+	local isStrikeAnswer = event.Kind == "Correct" or event.Kind == "Strike"
+	local maxBlendedStuds = if isStrikeAnswer then math.huge else MAX_BLENDED_OFFSET_STUDS
 	local isTraced = StrikeTrace.isEnabled()
 	local drawnBefore = if isTraced then getDrawnPosition(view) else Vector2.zero
 	setCourse(view, event.Position, event.Velocity, event.Time, isBlended, maxBlendedStuds)

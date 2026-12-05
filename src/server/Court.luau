@@ -27,7 +27,8 @@ local Module = {}
 Module.__index = Module
 
 --[[
-	Missed: the ball has missed and waits to relaunch. NotLaunched: no ball is
+	Missed: the ball had already missed at the strike's moment and waits to
+	relaunch. NotLaunched: no ball is
 	moving (before the first launch, or the Court is destroyed). NoHistory: no
 	course reaches the strike's moment.
 ]]
@@ -74,6 +75,8 @@ export type Court = typeof(setmetatable(
 		_Accumulator: number,
 		-- Real time the simulation skipped because a frame was too long to catch up
 		_DroppedSeconds: number,
+		-- When the waiting ball missed, so a strike clicked before then can save it
+		_MissClock: number?,
 		_RelaunchAt: number?,
 		_Connection: RBXScriptConnection?,
 		_IsDestroyed: boolean,
@@ -147,6 +150,7 @@ function Module.new(model: Model): Court
 		_Clock = 0,
 		_Accumulator = 0,
 		_DroppedSeconds = 0,
+		_MissClock = nil,
 		_RelaunchAt = nil,
 		_Connection = nil,
 		_IsDestroyed = false,
@@ -225,6 +229,11 @@ end
 	carried forward to now. A ball that was stopped at that moment is struck as
 	it starts moving. BallStruck fires with the ball's state now.
 
+	A strike clicked before a miss saves the ball even when it arrives after
+	the miss: the relaunch is canceled and clients, already sent the Miss, are
+	sent the Strike. The miss costs nothing at 0.1; once a miss damages a wall,
+	that damage must wait out Strike.MaxRewindSeconds before it is committed.
+
 	A trace table, if given, is filled with what the judgment used (Studio
 	diagnostics only; see StrikeTrace).
 ]]
@@ -243,10 +252,7 @@ function Module.TryStrike(
 		trace.CurrentPosition = self._Ball.Position
 	end
 
-	if self._RelaunchAt ~= nil then
-		return "Missed"
-	end
-	if self._IsDestroyed or self._Ball.Velocity == Vector2.zero then
+	if self._IsDestroyed then
 		return "NotLaunched"
 	end
 
@@ -254,6 +260,15 @@ function Module.TryStrike(
 	local rewind = if rewindSeconds >= 0 then math.min(rewindSeconds, WallDefenseConfig.Strike.MaxRewindSeconds) else 0
 	-- The ball was last simulated at the Clock, up to a step before real time
 	local sampleClock = math.min(self._Clock, self._Clock + self._Accumulator - rewind)
+
+	local missClock = self._MissClock
+	if missClock ~= nil then
+		if not (sampleClock < missClock) then
+			return "Missed"
+		end
+	elseif self._Ball.Velocity == Vector2.zero then
+		return "NotLaunched"
+	end
 	local ball, strikeClock = self:_GetBallAt(sampleClock)
 	-- The tolerance keeps a hit the client drew at the ring's edge from being
 	-- lost to rounding or a few milliseconds of clock error
@@ -290,6 +305,9 @@ function Module.TryStrike(
 		table.remove(history)
 	end
 	self:_Record(strikeClock, ball.Position, ball.Velocity)
+	-- A saved miss is part of the discarded course
+	self._MissClock = nil
+	self._RelaunchAt = nil
 
 	local events = BallSimulation.step(ball, self._Clock - strikeClock, self._Bounds, WallDefenseConfig.Ball)
 	local missEvent: BallSimulation.Event? = nil
@@ -297,6 +315,7 @@ function Module.TryStrike(
 		self:_Record(strikeClock + event.Time, event.Position, event.Velocity)
 		if event.Kind == "Miss" then
 			missEvent = event
+			self._MissClock = strikeClock + event.Time
 			self._RelaunchAt = strikeClock + event.Time + WallDefenseConfig.Ball.RelaunchDelaySeconds
 		end
 	end
@@ -346,6 +365,7 @@ function Module._Launch(self: Court)
 	local direction = Vector2.new(sideways, 1)
 
 	self._Ball = BallSimulation.new(self._LaunchPosition, direction, config.Speed)
+	self._MissClock = nil
 	self._RelaunchAt = nil
 	self:_Record(self._Clock, self._Ball.Position, self._Ball.Velocity)
 	self.BallLaunched:Fire(self._Ball.Position, self._Ball.Velocity)
@@ -423,6 +443,7 @@ function Module._Step(self: Court, stepSeconds: number)
 		end
 		self:_Record(self._Clock - stepSeconds + event.Time, event.Position, event.Velocity)
 		if event.Kind == "Miss" then
+			self._MissClock = self._Clock - stepSeconds + event.Time
 			self._RelaunchAt = self._Clock + WallDefenseConfig.Ball.RelaunchDelaySeconds
 		end
 		self.BallEvent:Fire(event)
