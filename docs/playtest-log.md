@@ -2,6 +2,20 @@
 
 Newest entry first. Each entry records what was observed, what changed because of it, and the next test. Fun is judged by the developer; record the verdict in their words, not as a claim.
 
+## 2026-12-05: Pacing changes, zero bounce decay and the 1v1 aim cone (built, not yet played)
+
+**Changed:** `Ball.BounceSpeedLoss` 5 to 0; new `Ball.MaxSpeed` 90; strikes still go out at 60; 1v1 strikes limited to a 60 degree half angle (`Strike.DuelAimHalfAngleDegrees`). Checks so far are scripted (see [architecture.md](architecture.md#projectile-pacing-and-the-1v1-aim-cone-2026-12-05-as-built)); no human feel check.
+
+**Test to run (step 8, two clients, real strikes):**
+
+1. Play a few rallies with the starting values. Note whether a struck ball staying at 60 for the whole rally is too fast to defend, and whether the cone makes returns feel forced or fair.
+2. Repeat with `BounceSpeedLoss = 5` (the previous behavior) for the same number of rallies, and with the half angle at 75.
+3. For each setting record: seconds from a strike to the next Wall hit; rallies that stall on the side walls; strikes per damaging Wall hit; whether prediction ever visibly snaps back (the cone resolves the same on both sides, so it should not).
+4. Run once under Studio's network simulation to check predictions against the server's results (P-11).
+
+**Verdict:** the developer's, once played.
+
+
 ## 2026-12-05: 0.1 acceptance pass (R-1 to R-10)
 
 **Observed (Studio solo playtest through the MCP; scripted checks, no human feel check except where noted):**

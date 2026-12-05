@@ -20,6 +20,7 @@ local QueueService = require(script.QueueService)
 local SeasonService = require(script.SeasonService)
 local SessionService = require(script.SessionService)
 local StrikeService = require(script.StrikeService)
+local TestMatchService = require(script.TestMatchService)
 
 --[[
 	init sets up the service's own state and must not use other services.
@@ -44,6 +45,8 @@ local services: { Service } = {
 	-- Before QueueService, so its PlayerJoined handler holds a Player out of the
 	-- Queue before the Queue considers them
 	PracticeService,
+	-- After PracticeService, whose Solo Practice it pairs from
+	TestMatchService,
 	StrikeService,
 	MovementGuard,
 	DashService,

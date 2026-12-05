@@ -1,0 +1,23 @@
+--!strict
+
+--[[
+	Attributes the server sets on a Court's model for the Court's participants
+	to show, and clients only read. They replicate with the model, so a client
+	that syncs late sees them without a message. (A Wall's Lives show as the
+	height of its part, which replicates too.)
+]]
+
+local Module = {}
+
+-- UserId of the Player who owns the Territory
+function Module.owner(territoryId: string): string
+	return `Owner{territoryId}`
+end
+
+-- Set once the Territory's owner is eliminated: the UserId of whoever struck
+-- the ball last (the owner's own for self-damage), or 0 if nobody did
+function Module.scorer(territoryId: string): string
+	return `Scorer{territoryId}`
+end
+
+return Module

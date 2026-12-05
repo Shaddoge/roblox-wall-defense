@@ -137,7 +137,7 @@ local function step(player: Player, tracker: Tracker, now: number, deltaSeconds:
 	local moved = (court:ToCourtPosition(worldPosition) - court:ToCourtPosition(previous)).Magnitude
 	tracker.LastSamplePosition = worldPosition
 
-	if not court:ContainsPosition(worldPosition, MOVEMENT.BoundsMarginStuds) then
+	if not court:ContainsPositionFor(player, worldPosition, MOVEMENT.BoundsMarginStuds) then
 		correct(player, tracker, "OutOfBounds", now)
 	elseif MovementBudget.spend(tracker.Budget, BUDGET_RULES, now, moved) == "Exceeded" then
 		correct(player, tracker, "Speed", now)
@@ -156,7 +156,12 @@ local function onHeartbeat(deltaSeconds: number)
 
 		if tracker ~= nil then
 			step(player, tracker, now, deltaSeconds)
-		elseif court ~= nil and root ~= nil and humanoid ~= nil and court:ContainsPosition(root.Position, 0) then
+		elseif
+			court ~= nil
+			and root ~= nil
+			and humanoid ~= nil
+			and court:ContainsPositionFor(player, root.Position, 0)
+		then
 			-- A new character is placed by the server, so it is judged only once
 			-- it stands in its Court
 			startTracking(player, court, root, humanoid)

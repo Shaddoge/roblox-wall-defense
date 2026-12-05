@@ -83,11 +83,11 @@ local function placeCharacterAsync(player: Player, practice: Practice)
 	end
 
 	practice.Court:PrepareCharacter(character)
-	character:PivotTo(practice.Court:GetPlayerSpawn() + Vector3.new(0, SPAWN_HEIGHT, 0))
+	character:PivotTo(practice.Court:GetPlayerSpawn(player) + Vector3.new(0, SPAWN_HEIGHT, 0))
 	MovementGuard.rebase(player)
 end
 
-local function endPractice(player: Player)
+local function endPractice(player: Player, keepBlocked: boolean?)
 	local practice = practices[player]
 	if practice == nil then
 		return
@@ -99,6 +99,10 @@ local function endPractice(player: Player)
 	-- Destroying the Session removes the Player from it, which calls back here
 	-- and returns early
 	SessionService.destroySession(practice.Session)
+
+	if keepBlocked then
+		return
+	end
 
 	-- Deferred so a Player who is leaving is not queued for an instant: the
 	-- Queue refuses anyone without a PlayerService record once they are gone
@@ -172,6 +176,30 @@ local function onCharacterSpawned(player: Player, _character: Model)
 	if practice ~= nil then
 		task.spawn(placeCharacterAsync, player, practice)
 	end
+end
+
+--[[
+	For the Test Match harness. Whether the Player is in Solo Practice now.
+]]
+function Module.isPracticing(player: Player): boolean
+	return practices[player] ~= nil
+end
+
+--[[
+	Ends the Player's Solo Practice and leaves them out of the Queue and in no
+	Session, for a caller that is taking them somewhere else and now owns the
+	Queue block. Does nothing if they were not practicing.
+]]
+function Module.release(player: Player)
+	endPractice(player, true)
+end
+
+--[[
+	Starts Solo Practice for the Player, as when they join. Does nothing when
+	practice is off or they are already practicing.
+]]
+function Module.begin(player: Player)
+	onPlayerJoined(player)
 end
 
 function Module.init() end

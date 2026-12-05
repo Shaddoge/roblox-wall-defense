@@ -10,13 +10,19 @@
 ]]
 
 local BallSimulation = require(script.Parent.BallSimulation)
+local StrikeAim = require(script.Parent.StrikeAim)
 
 -- Correct is the ball's state after the server refused a strike, so a client that
--- predicted it can put the ball back
-export type EventKind = "Launch" | "Bounce" | "Strike" | "Miss" | "Correct"
+-- predicted it can put the ball back. WallHit is a bounce off an owned wall. Stop is
+-- the Court ending the ball for good (a finished Match): unlike a Miss, no strike can
+-- save it. WallBroken opens a Goal Area: Wall names the end, and the client
+-- switches it to a Miss in its own simulation.
+export type EventKind = "Launch" | "Bounce" | "WallHit" | "Strike" | "Miss" | "Correct" | "Stop" | "WallBroken"
 
 export type Event = {
 	Kind: EventKind,
+	-- Only for WallBroken
+	Wall: ("Far" | "Near")?,
 	Position: Vector2,
 	-- After the event; zero for a Miss
 	Velocity: Vector2,
@@ -26,6 +32,12 @@ export type Event = {
 export type Sync = {
 	Kind: "Sync",
 	Frame: CFrame,
+	-- The Court's model, whose attributes carry Lives and the result (see
+	-- CourtAttributes). Nil if it had not replicated when the Sync arrived.
+	Model: Model?,
+	-- How this Player's strikes are limited in this Court; nil for no limit (see
+	-- Court:GetAimRule). A new Court sends a new Sync, so it follows layout changes.
+	Aim: StrikeAim.AimRule?,
 	-- Of the Floor in Court space, which the ball's height is measured from
 	FloorTop: number,
 	Bounds: BallSimulation.Bounds,

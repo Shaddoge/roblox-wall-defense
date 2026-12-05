@@ -1,6 +1,6 @@
 # Gameplay Rules
 
-Mechanics for Wall Defense. The ball, strike, dash, input and the client's drawing of the ball and strike range are built for the Solo Practice Court (0.1 steps 1 to 7) but not yet checked in a Studio playtest; there are no walls, lives or elimination. Every value is a starting point to tune by playtesting, not final balance. The vision, modes and rewards are in [game-design.md](game-design.md), terms in [GLOSSARY.md](../GLOSSARY.md), and ownership and the integration boundary in [architecture.md](architecture.md).
+Mechanics for Wall Defense. The ball, strike, dash, input and the client's drawing of the ball and strike range are built for the Solo Practice Court (0.1 steps 1 to 7) but not yet checked in a Studio playtest; Classic Defense Lives and elimination run only in the Studio Test Match (0.2). Every value is a starting point to tune by playtesting, not final balance. The vision, modes and rewards are in [game-design.md](game-design.md), terms in [GLOSSARY.md](../GLOSSARY.md), and ownership and the integration boundary in [architecture.md](architecture.md).
 
 Marks: **Confirmed** is a design decision, **Proposed** is a value or rule to test, **Experimental** needs investigation, **Deferred** is outside the current milestones.
 
@@ -30,7 +30,7 @@ The server owns the ball's trajectory, wall damage and elimination. A client onl
 
 - **Confirmed:** one simple, non-homing ball per Court.
 - **Confirmed:** constant Y-height, movement in X and Z only, ricochets off walls, no vertical bounce.
-- **Confirmed (changed 2026-12-05 by the developer):** the base speed is constant. A strike sends the ball faster, at `Ball.StrikeSpeedMultiplier` times the base speed. Each wall bounce then takes `Ball.BounceSpeedLoss` off until it is back at the base speed (50, 45, 40 with the starting values; a corner counts as one bounce). A launch is always at base speed. Between bounces the speed is constant, so the ball still moves in straight lines and client and server stay in step.
+- **Confirmed (changed 2026-12-05 by the developer, again for pacing):** the base speed is constant (40) and a launch is always at it. A strike sends the ball at `Ball.StrikeSpeedMultiplier` times the base speed (1.5, so 60), computed from the base speed and never from the speed the ball came in at, so strikes in a row do not compound. `Ball.MaxSpeed` (90) is a hard limit on every strike, in `BallSimulation.redirect`, so any future mechanic that redirects the ball is capped on the client and server alike. `Ball.BounceSpeedLoss` is now 0: a neutral wall or corner bounce keeps the speed, so a struck ball stays at 60 for the whole rally. The loss stays configurable (5 was the previous value: 60, 55, 50, ..., down to 40), so playtests can compare the two. Between bounces the speed is constant, so the ball still moves in straight lines and client and server stay in step.
 - **Proposed:** waist height as the Y-height.
 - A Court that has no ball in play resets or relaunches it promptly after a missed or stalled return.
 - **Experimental:** acceleration, speed caps, aim assistance.
@@ -51,6 +51,8 @@ The server owns the ball's trajectory, wall damage and elimination. A client onl
   - With the ball in range, a strike turns the ball at once on the Player's screen and the ball pulses larger; the server's answer confirms it, or sends the ball back if the strike was refused. The ball turns faded red while it waits to relaunch after a miss. The ring and arrow colors come from the client's copy of the ball, so at the range edge they can disagree with the server by the distance the ball moves in the time a message takes.
   - Swing animation, a bat, sounds and hit effects are deferred to 0.8.
 
+- **Experimental (2026-12-05), 1v1 aim cone:** in a Court with exactly two Territories, a strike must keep part of its speed toward the opposing Territory, so a sideways strike cannot bounce between the parallel side walls for ever and a nearly sideways one does not take too long to arrive. The limit is `Strike.DuelAimHalfAngleDegrees` either side of the direction of the opposing Territory (60 gives a 120 degree cone and half the speed, 30 studs per second at 60, toward the opponent; 75 gives about a quarter). Forward comes from the striker's Territory, never from character facing or the camera. A requested direction inside the cone is kept; any other is clamped to the nearest cone edge on its own side; exactly backward goes to the striker's right-hand edge. The speed is unchanged and the walls reflect the ball as usual afterwards, so bank shots stay possible. It is applied once, when a strike is resolved, by the shared `StrikeAim.resolve` on both client (prediction) and server. It is not homing, steering or random, and does not touch movement, the camera, dash direction, the strike radius or the active window. A Court with more than two Territories, and Solo Practice, have no limit; a Match that contracts to two Players gets a new two-Territory Court and so the limit.
+
 ## Dash
 
 - **Confirmed:** a cooldown-based directional dash for interception and emergency saves.
@@ -66,11 +68,17 @@ The server owns the ball's trajectory, wall damage and elimination. A client onl
 - **Confirmed:** each Player has a defensive territory and spawns inside it facing inward. Own-wall damage is allowed.
 - **Confirmed:** ball contact alone never eliminates an avatar. A wall failure eliminates its owner through `ArenaService.eliminate(player, killer, assists)` once integrated (0.7).
 - **Confirmed:** an eliminated Player's territory is closed with neutral reflecting walls, and survivors keep their state. There is no global reset.
-- **Confirmed, Classic Defense:** each distinct ball hit removes one life; zero lives eliminates the owner.
+- **Confirmed (2026-12-05, 0.2, replaces the next line), Goal Area:** each distinct ball hit removes one life, and a hit that takes the last life still reflects. At zero Lives the Wall disappears and the Goal Area behind it is open: the ball reaching it eliminates the owner, so a Player is never eliminated by a bounce they can still see. Classic Defense has one Wall, Breakthrough has three Panels, and in both the ball must reach the Goal Area. Lives and Panels persist for the whole Match. Entry into a Goal Area is held 0.1 s (a save clicked just before it cancels it); a Wall hit stays held 0.2 s. Every mode is last Participant or team standing, and the Arena changes with the remaining count, so 3 or more Players end up as a 1v1.
+~~- **Confirmed, Classic Defense:** each distinct ball hit removes one life; zero lives eliminates the owner.~~
 - **Confirmed, Breakthrough:** exactly three destructible panels per Player and a Danger Zone behind them.
-- **Proposed:** three lives for Classic Defense. One hit destroys a panel, the breaking hit still reflects, and the ball entering an exposed Danger Zone eliminates the owner. No repair mechanic.
+- **Proposed:** two lives for Classic Defense (three for the Breakthrough panels). One hit destroys a panel, the breaking hit still reflects, and the ball entering an exposed Danger Zone eliminates the owner. No repair mechanic.
 - **Proposed:** KO credit goes to the last eligible opposing striker still in the Match; none for a self-hit or an unowned ball. Edge cases and assists are settled at integration.
 - **Experimental:** panel durability.
+- **Confirmed (2026-12-05, 0.2), damage timing:** a Wall hit is pending for `Strike.MaxRewindSeconds` before it costs a life. A strike clicked before the hit that arrives within that time saves the ball and cancels the hit, as a saved Miss does at 0.1. Lives therefore update about 0.2 s after the ball visibly bounces.
+- **Proposed (0.2), Classic Defense details:** the ball reflects off a Wall and play continues; there is no relaunch after a lost life. A hit counts whoever struck last, including the owner (self-damage); a corner touching a Wall counts once. Zero Lives eliminates the owner and stops the ball; in a duel the other Player wins. The character never dies from it.
+- **Built (0.2, step 4), strike order:** a strike may not be judged earlier than another accepted strike on the same ball. The later request is refused and its client corrected, so a lagging Player can never erase an opponent's strike. This favors the lower-latency Player in a near tie.
+- **Proposed (0.2), Territories:** each Player stays in their own half. A midline blocks characters but not the ball, and the movement check uses the Territory's bounds.
+- **Proposed (0.2):** the first launch of each Match goes from the center toward one Territory, alternating between rematches.
 
 ## Courts
 
@@ -93,8 +101,10 @@ All are starting guesses. They live in `src/shared/WallDefenseConfig.luau`, neve
 | Ball radius | 1.5 | Proposed |
 | Ball Y-height | 2.5 above the Court floor | Proposed; about waist height |
 | Ball speed | 40, base | Proposed; pick during 0.1 playtests. Launch speed and the lowest a bounce slows the ball to |
-| Strike speed multiplier | 1.25 (50) | Proposed. Speed of a struck ball, as a multiple of the base speed |
-| Bounce speed loss | 5 | Proposed. Speed lost at each bounce while above the base speed |
+| Strike speed multiplier | 1.5 (60) | Proposed. Speed of a struck ball, as a multiple of the base speed (was 1.25 in this table, which the code had already left behind) |
+| Maximum ball speed | 90 | **Experimental.** Hard limit on any strike |
+| Bounce speed loss | 0 | **Experimental.** Speed lost at each bounce while above the base speed; 0 keeps the speed through bounces and corners (the previous value was 5) |
+| 1v1 aim cone half angle | 60 degrees | **Experimental.** `Strike.DuelAimHalfAngleDegrees`; 75 is also acceptable; 180 turns the limit off |
 | Relaunch delay after a miss | 1 | Proposed |
 | Strike radius | 8, horizontal, from the Player to the ball's center | Proposed; omnidirectional baseline |
 | Strike cooldown | 0.4 | Proposed. No strike window yet: the server decides the strike when the request arrives |
@@ -115,7 +125,10 @@ All are starting guesses. They live in `src/shared/WallDefenseConfig.luau`, neve
 | Movement bounds margin | 2 | **Experimental.** Studs past the walls' inner faces the root may be |
 | Simulation step | 1/60 | Fixed step of the server's ball simulation |
 | Strike trace (`Diagnostics.StrikeTrace`) | false | Studio-only diagnostics, not a gameplay value; see [architecture.md](architecture.md#studio-only-diagnostics-to-add-first) |
-| Classic Defense lives | 3 | Proposed |
+| Classic Defense lives | 2 | Proposed. Set by the developer 2026-12-05 (was 3); the pacing notes below still list 3 as the evaluation start |
+| Wall damage commit delay | `Strike.MaxRewindSeconds` (0.2) | Confirmed. Not a separate value, so a save can never outlast it |
+| Test Match countdown | 3 | Proposed. Studio harness only |
+| Test Match result display | 4 | Proposed. Seconds before the rematch |
 | Breakthrough panels | 3 | Confirmed |
 | Match length | unset | Must be tuned short; the longest length stays as a safety net |
 | Arena size per mode | 2 to 4 Players | Proposed |
@@ -134,6 +147,22 @@ Each is run in a single Studio playtest unless it says otherwise. Fun is a human
 - **R-8:** After many resets there is no duplicate ball, timer, input or connection.
 - **R-9:** Outside the development harness, the inherited Lobby, Free Battle and Arena behave as before.
 - **R-10:** The developer can sustain a rally and intentionally bank a shot, with no Rewards and no elaborate assets.
+
+## Acceptance tests for 0.2, Classic Defense 1v1
+
+Run in a two-client Studio playtest unless it says otherwise; C-5 and C-6 also use Studio's network simulation or the repro harness.
+
+- **C-1:** One Player alone gets Solo Practice as before. When a second joins, both are placed in their own Territory on a Duel Court, facing inward.
+- **C-2:** After the Countdown the ball launches from the center, and both clients see the same ball and bounces.
+- **C-3:** The ball reflects off a Wall and the owner loses exactly one life, shown on that Wall about 0.2 s later. A corner hit counts once.
+- **C-4:** Any ball hit on a Wall costs its owner a life, whoever struck last. With the 1v1 aim cone a Player can no longer strike the ball into their own Wall, so self-damage there comes from failing to return the ball.
+- **C-5:** A save clicked before a Wall hit that reaches the server within 0.2 s of it cancels the hit. A save clicked after the hit cannot cancel it: that strike is an ordinary strike on the rebounding ball, and the hit still costs a life.
+- **C-6:** Of two strikes on the same ball, one that would be judged before the other's accepted strike is refused and corrected; the accepted one stands on both clients.
+- **C-7:** The hit that takes the last Life still reflects, then the Wall disappears. The ball reaching that Goal Area (held 0.1 s, so a save clicked just before it cancels it) eliminates the owner: the ball stops, the Result names the winner, nobody's character dies, and no Rewards, Stats or Points are granted.
+- **C-8:** A rematch starts after the Result with full Lives. After three rematches there is no duplicate ball, Court, timer or connection.
+- **C-9:** A Player leaving mid-Match ends it; the remaining Player returns to Solo Practice and the Duel Court and Session are cleaned up.
+- **C-10:** Solo Practice still passes R-1 to R-10, and outside Studio the inherited Lobby, Free Battle and Arena are unchanged.
+- **C-11 (step 9):** A client reporting a false position cannot strike beyond the radius plus the agreed tolerance, and ordinary dash-and-strike saves at the tested latencies are not refused.
 
 ## Directional dash and strike window acceptance tests (experiment, 2026-12-05)
 
@@ -183,6 +212,52 @@ Roblox's [Studio Network Simulator](https://create.roblox.com/docs/studio/testin
 
 Within the approved age/position/epoch budget and away from commit barriers, the deterministic harness must have zero unexplained predicted-hit rejections. Every admitted request resolves once, all rejections are classified, and stale/incompatible traffic mutates no authoritative ball or committed outcome. Beyond the budget, expect explicit refusals and bounded reconciliation. Track correction percentiles rather than promising zero visual error under jitter or unknown opposing input.
 
+## Match pacing and arena contraction (experimental targets, recorded 2026-12-05)
+
+Recorded from the developer's design notes. **Nothing here is built and none of it is in the current milestone** (0.2 is a 1v1 with no contraction); it is for the FFA milestone (0.4) and later. Every number is **Experimental**.
+
+**Structure.** Elimination-based rounds with persistent defensive resources. When a Player is eliminated: change to the Arena layout for the remaining Player count; put each survivor in the equivalent Territory; keep each survivor's remaining Wall HP and, for Breakthrough, their Panel states; restore nothing between rounds; relaunch the ball for the next round; continue until one Player remains. Arena contraction should raise offensive pressure by shortening distances.
+
+**Targets.**
+
+| Target | Value |
+| --- | --- |
+| Eight-Player average Match duration | 3 to 4 minutes (soft upper limit 5) |
+| Arena transition | 2 to 3 seconds |
+| Initial Classic Defense Wall HP | 3 for evaluation (the 0.2 duel currently runs at 2, see the lives row above) |
+| Average interval between damaging Wall hits | about 6 to 10 seconds |
+
+**Not yet:** no extra ball acceleration per elimination until the pacing of contraction has been tested at the existing base speed and strike boost.
+
+**Design rule for 0.4.** Wall HP belongs to the participant's Match state, not the physical Wall, so it survives replacing the arena geometry. This already holds in 0.2: `ClassicDefense` keeps Lives per Player and the Wall's height is only a display of them (`Court:SetWallHeight`). The Test Match builds a fresh Court per round and restores Lives on purpose (C-8), which a contraction round must not do.
+
+**Metrics to record in [playtest-log.md](playtest-log.md) once contraction exists:** total Match duration; time to the first elimination; duration of each elimination round; average interval between damaging Wall hits; successful strikes per damaging Wall hit; remaining Wall HP entering the final duel; time spent transitioning between arenas.
+
+## Acceptance tests for pacing and the 1v1 aim cone (2026-12-05)
+
+Pure pieces are checked with a throwaway Lune script; the rest in a two-client playtest, with Studio network simulation for P-11.
+
+- **P-1:** The launch is at 40 studs/s and a successful strike redirects at 60.
+- **P-2:** With `BounceSpeedLoss` 0, wall and corner bounces keep the speed; with a loss set, it behaves as before.
+- **P-3:** Repeated strikes never compound the speed.
+- **P-4:** No strike, predicted or authoritative, exceeds `Ball.MaxSpeed`.
+- **P-5:** In 1v1, a requested direction inside the cone is unchanged.
+- **P-6:** Sideways and backward requests resolve to the cone edge, for both Territories; exactly backward goes to the striker's right-hand edge.
+- **P-7:** After a 1v1 strike the forward component is at least `cos(half angle)` of the outgoing speed (30 studs/s at 60 with 60 degrees).
+- **P-8:** Single and multiple bank shots remain possible.
+- **P-9:** A Court with more than two Territories, and Solo Practice, keep unrestricted aiming.
+- **P-10:** A Match that contracts to two Players gets the cone when its two-Territory Court is made. *Not testable until contraction exists (0.4).*
+- **P-11:** Client predictions and authoritative results agree under simulated latency, and a request from a previous Court cannot strike the new one (it finds no history).
+- **P-12:** Dash and the active strike window behave as before.
+
+## Deferred pacing experiment: rally acceleration (2026-12-05)
+
+Not built, and not in 0.2. Raise the base speed by 5 studs/s every 10 seconds without damaging Wall contact, up to a maximum base speed of 60. Strike speed is `min(current base speed x 1.5, maximum projectile speed 90)`. The tier and timer reset on Wall damage and at elimination-round transitions; ordinary strikes and neutral wall bounces do not reset them. `BallSimulation.strikeSpeed(rules, baseSpeed?)` already takes a base speed for this. Arena contraction and persistent Wall HP stay the main progression; no extra speed per elimination until playtests show a need.
+
+## Future: Arena spectator view (2026-12-05, for 0.7)
+
+Place the Arena closer to the Lobby so Players in the Lobby can watch from a distance. The neutral walls would be opaque on the lower part and half transparent above, so spectators see in without the ball or Players being hidden from inside. Design only: nothing is built, and the Arena's real layout is not decided until 0.7.
+
 ## Open questions
 
 - Exact ball speed, strike radius, windows and cooldowns; whether the strike stays omnidirectional.
@@ -191,3 +266,5 @@ Within the approved age/position/epoch budget and away from commit barriers, the
 - How Solo Practice is exposed to real Players while queued, and how shared Free Battle plays.
 - Layouts for three, five and seven Players.
 - Whether parry, empowered strike or ball speed changes make the game better (0.5).
+- Whether Players stay confined to their own half (proposed for 0.2), or may cross and strike near the opponent's Wall.
+- Whether the hit flash should wait for the committed life. Step 7 flashes at the bounce, so a late save can cancel a hit already shown.

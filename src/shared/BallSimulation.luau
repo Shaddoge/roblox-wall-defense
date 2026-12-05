@@ -2,11 +2,11 @@
 
 --[[
 	Ball motion in a Court's local space: a circle that moves in straight lines
-	in X and Z only, ricochets off the side walls and the far wall (slowing
-	toward its base speed at each bounce if a strike sped it up), and is
-	missed when it reaches the near (defensive) wall. Positions are Vector2s
-	with X as the Court's X and Y as its Z. The far wall has the smaller Z, so a
-	Player facing it looks along -Z.
+	in X and Z only and ricochets off the side walls (slowing toward its base
+	speed at each bounce if a strike sped it up and a loss is configured). What it does at the far and
+	near end walls is set per Court (see EndWallBehavior). Positions are
+	Vector2s with X as the Court's X and Y as its Z. The far wall has the
+	smaller Z, so a Player facing it looks along -Z.
 
 	Pure data and math, with no Instances or globals, so the server's Court and
 	the client's visual ball run the same rule. The height is the caller's.
@@ -14,12 +14,21 @@
 
 export type Wall = "Left" | "Right" | "Far" | "Near"
 
--- Wall surfaces; the ball's radius is applied inside step
+--[[
+	What the ball does when it reaches an end wall. Reflect: ricochets like a
+	side wall. Wall: ricochets too, but the event is a WallHit, for a wall that
+	a Player owns. Miss: the ball stops and the event is a Miss.
+]]
+export type EndWallBehavior = "Reflect" | "Wall" | "Miss"
+
+-- Wall surfaces, and what the end walls do; the ball's radius is applied inside step
 export type Bounds = {
 	MinX: number,
 	MaxX: number,
 	FarZ: number,
 	NearZ: number,
+	FarBehavior: EndWallBehavior,
+	NearBehavior: EndWallBehavior,
 }
 
 export type State = {
@@ -27,17 +36,23 @@ export type State = {
 	Velocity: Vector2,
 }
 
--- The ball's tunables that step needs, the shape of WallDefenseConfig.Ball
+-- The ball's tunables that step and strikeSpeed need, the shape of WallDefenseConfig.Ball
 export type Rules = {
 	Radius: number,
-	-- Lowest speed a bounce slows the ball to
+	-- Base speed; also the lowest a bounce slows the ball to
 	Speed: number,
-	-- Speed lost at each bounce while above Speed
+	-- A strike sends the ball at Speed times this, up to MaxSpeed
+	StrikeSpeedMultiplier: number,
+	-- Hard limit on any strike
+	MaxSpeed: number,
+	-- Speed lost at each bounce while above Speed; 0 keeps the speed
 	BounceSpeedLoss: number,
 }
 
+export type EventKind = "Bounce" | "WallHit" | "Miss"
+
 export type Event = {
-	Kind: "Bounce" | "Miss",
+	Kind: EventKind,
 	Wall: Wall,
 	-- Seconds into the step at which the ball touched the wall
 	Time: number,
@@ -116,24 +131,39 @@ function Module.new(position: Vector2, direction: Vector2, speed: number): State
 end
 
 --[[
-	Points a moving or stopped ball along a new direction at the given speed,
-	keeping its position. Returns false and changes nothing if the direction
-	or speed is not finite, or the direction is zero, so a bad aim from a
-	client leaves the ball alone.
+	The speed of a struck ball: the base speed times the strike multiplier,
+	never above the maximum. It does not depend on the speed the ball had, so
+	strikes in a row do not compound. `baseSpeed` is for a base speed that
+	changes during a rally; it defaults to the configured one.
 ]]
-function Module.redirect(state: State, direction: Vector2, speed: number): boolean
+function Module.strikeSpeed(rules: Rules, baseSpeed: number?): number
+	return math.min((baseSpeed or rules.Speed) * rules.StrikeSpeedMultiplier, rules.MaxSpeed)
+end
+
+--[[
+	Points a moving or stopped ball along a new direction at the given speed,
+	keeping its position, with the speed held to maxSpeed so no caller can
+	exceed the limit. Returns false and changes nothing if the direction or
+	speed is not finite, or the direction is zero, so a bad aim from a client
+	leaves the ball alone.
+]]
+function Module.redirect(state: State, direction: Vector2, speed: number, maxSpeed: number): boolean
 	local velocity = toVelocity(direction, speed)
 	if velocity == nil then
 		return false
+	end
+	if speed > maxSpeed then
+		velocity = velocity.Unit * maxSpeed
 	end
 	state.Velocity = velocity
 	return true
 end
 
--- A ball faster than rules.Speed loses BounceSpeedLoss, never dropping below Speed
+-- A ball faster than rules.Speed loses BounceSpeedLoss, never dropping below Speed;
+-- with no loss configured the speed is kept
 local function slowAfterBounce(velocity: Vector2, rules: Rules): Vector2
 	local speed = velocity.Magnitude
-	if speed <= rules.Speed then
+	if rules.BounceSpeedLoss <= 0 or speed <= rules.Speed then
 		return velocity
 	end
 	return velocity * (math.max(speed - rules.BounceSpeedLoss, rules.Speed) / speed)
@@ -145,8 +175,10 @@ end
 	above rules.Speed also slows by rules.BounceSpeedLoss, once per bounce
 	(a corner counts once). Between bounces the speed is constant, so a course
 	is a straight line. The ball never ends a step outside the bounds, however
-	large dt is. A Miss stops the ball, so calling step again changes nothing
-	until it is launched again.
+	large dt is. An end wall ricochets (Reflect, or WallHit for a Wall) or, for
+	a Miss, stops the ball, so calling step again changes nothing until it is
+	launched again. A ball in a corner reports the side bounce first, then the
+	end wall's event, which is one hit of that wall.
 ]]
 function Module.step(state: State, dt: number, bounds: Bounds, rules: Rules): { Event }
 	if not isFinite(dt) or dt < 0 then
@@ -193,24 +225,30 @@ function Module.step(state: State, dt: number, bounds: Bounds, rules: Rules): { 
 			newVelocityX = -velocity.X
 		end
 
-		local isFarBounce = false
+		local endWall: Wall? = nil
+		local endBehavior: EndWallBehavior = "Reflect"
 		if timeToZ <= timeToHit then
-			if velocity.Y > 0 then
+			local isNear = velocity.Y > 0
+			local wall: Wall = if isNear then "Near" else "Far"
+			endBehavior = if isNear then bounds.NearBehavior else bounds.FarBehavior
+			z = if isNear then nearZ else farZ
+
+			if endBehavior == "Miss" then
 				-- A side bounce in the same corner still happened before the miss
 				if sideWall ~= nil then
 					table.insert(hitEvents, {
 						Kind = "Bounce",
 						Wall = sideWall,
 						Time = elapsed,
-						Position = Vector2.new(x, nearZ),
+						Position = Vector2.new(x, z),
 						Velocity = slowAfterBounce(Vector2.new(newVelocityX, newVelocityZ), rules),
 					})
 				end
-				state.Position = Vector2.new(x, nearZ)
+				state.Position = Vector2.new(x, z)
 				state.Velocity = Vector2.zero
 				table.insert(hitEvents, {
 					Kind = "Miss",
-					Wall = "Near",
+					Wall = wall,
 					Time = elapsed,
 					Position = state.Position,
 					Velocity = Vector2.zero,
@@ -218,8 +256,7 @@ function Module.step(state: State, dt: number, bounds: Bounds, rules: Rules): { 
 				return hitEvents
 			end
 
-			isFarBounce = true
-			z = farZ
+			endWall = wall
 			newVelocityZ = -velocity.Y
 		end
 
@@ -234,10 +271,10 @@ function Module.step(state: State, dt: number, bounds: Bounds, rules: Rules): { 
 				Velocity = newVelocity,
 			})
 		end
-		if isFarBounce then
+		if endWall ~= nil then
 			table.insert(hitEvents, {
-				Kind = "Bounce",
-				Wall = "Far",
+				Kind = if endBehavior == "Wall" then "WallHit" else "Bounce",
+				Wall = endWall,
 				Time = elapsed,
 				Position = newPosition,
 				Velocity = newVelocity,

@@ -7,6 +7,14 @@
 	hold the numbers themselves.
 ]]
 
+-- How hard and how long the camera shakes for one kind of event. A Magnitude
+-- of 0 turns that shake off.
+export type CameraShakeProfile = {
+	-- Largest sideways and vertical camera offset, in studs, at the start
+	Magnitude: number,
+	DurationSeconds: number,
+}
+
 export type WallDefenseConfig = {
 	Ball: {
 		Radius: number,
@@ -14,9 +22,14 @@ export type WallDefenseConfig = {
 		Height: number,
 		-- Base speed: of every launch, and the lowest a bounce slows the ball to
 		Speed: number,
-		-- A strike sends the ball at Speed times this
+		-- A strike sends the ball at Speed times this (never above MaxSpeed), however
+		-- fast it came in, so strikes do not compound
 		StrikeSpeedMultiplier: number,
-		-- Speed lost at each bounce while the ball is faster than Speed
+		-- Hard limit on the ball's speed, applied to every strike (and so to any
+		-- future mechanic that redirects the ball)
+		MaxSpeed: number,
+		-- Speed lost at each bounce while the ball is faster than Speed; 0 keeps the
+		-- speed through every bounce and corner
 		BounceSpeedLoss: number,
 		-- Between a missed return and the next launch
 		RelaunchDelaySeconds: number,
@@ -30,6 +43,16 @@ export type WallDefenseConfig = {
 		-- Furthest back the server will judge a strike, so a Player's latency is
 		-- made up for without a client being able to pick any moment it likes
 		MaxRewindSeconds: number,
+		-- How long a Goal Area entry is held before it eliminates; a strike clicked
+		-- before it saves the ball. Shorter than MaxRewindSeconds, so a save judged
+		-- earlier than this arrives too late
+		GoalSaveSeconds: number,
+		-- 1v1 only (a Court with exactly two Territories): the widest angle, in
+		-- degrees either side of the direction of the opposing Territory, that a
+		-- strike may send the ball. A wider request is clamped to this edge. 60
+		-- guarantees half the strike speed toward the opponent, 75 about a
+		-- quarter. 180 turns the limit off.
+		DuelAimHalfAngleDegrees: number,
 		-- How far from the server's copy of the Player a client's reported
 		-- position may be. The server's copy trails the client by about 0.35 s
 		-- (about 6 studs walking, up to a dash's 16), so a strike would be
@@ -100,9 +123,43 @@ export type WallDefenseConfig = {
 		-- Longest frame the simulation catches up on, so a stall cannot snowball
 		MaxCatchUpSeconds: number,
 	},
+	ClassicDefense: {
+		-- Each Wall's starting Lives
+		Lives: number,
+		-- How long a Wall takes to drop to its next height after a hit
+		WallLowerSeconds: number,
+	},
 	Practice: {
 		-- Studio-only Solo Practice harness; false keeps the Lobby as the spawn
 		Enabled: boolean,
+	},
+	TestMatch: {
+		-- Studio-only Test Match harness; needs Practice, which it pairs from
+		Enabled: boolean,
+		CountdownSeconds: number,
+		-- How long the Result stands before the rematch starts
+		ResultSeconds: number,
+	},
+	-- What a Court's participants see and feel (see CourtFeedback, CameraShake).
+	-- Display only: nothing here changes a rule.
+	Feedback: {
+		HitFlash: {
+			-- How long a Wall's marker takes to fade after the ball hits it
+			DurationSeconds: number,
+			Color: Color3,
+			-- Marker transparency at the moment of the hit; 0 is solid
+			StartTransparency: number,
+		},
+		CameraShake: {
+			-- Shakes per second; the shake is smooth noise, not random jumps
+			Frequency: number,
+			-- A strike, by anyone, on the ball
+			BallHit: CameraShakeProfile,
+			-- The ball bouncing off a Wall
+			WallHit: CameraShakeProfile,
+			-- The ball reaching a Goal Area
+			Goal: CameraShakeProfile,
+		},
 	},
 	Diagnostics: {
 		-- Studio-only strike trace lines in the Output (see StrikeTrace); a
@@ -118,7 +175,8 @@ local Module: WallDefenseConfig = {
 		Height = 2.5,
 		Speed = 40,
 		StrikeSpeedMultiplier = 1.5,
-		BounceSpeedLoss = 5,
+		MaxSpeed = 90,
+		BounceSpeedLoss = 0,
 		RelaunchDelaySeconds = 1,
 		LaunchSpread = 0.35,
 	},
@@ -126,6 +184,8 @@ local Module: WallDefenseConfig = {
 		Radius = 6,
 		CooldownSeconds = 0.4,
 		MaxRewindSeconds = 0.2,
+		GoalSaveSeconds = 0.1,
+		DuelAimHalfAngleDegrees = 60,
 		MaxPositionErrorStuds = 16,
 		ServerToleranceStuds = 2,
 		ClientToleranceStuds = 1,
@@ -151,8 +211,30 @@ local Module: WallDefenseConfig = {
 		StepSeconds = 1 / 60,
 		MaxCatchUpSeconds = 0.25,
 	},
+	ClassicDefense = {
+		Lives = 2,
+		WallLowerSeconds = 0.25,
+	},
 	Practice = {
-		Enabled = false,
+		Enabled = true,
+	},
+	TestMatch = {
+		Enabled = true,
+		CountdownSeconds = 3,
+		ResultSeconds = 4,
+	},
+	Feedback = {
+		HitFlash = {
+			DurationSeconds = 0.35,
+			Color = Color3.fromRGB(255, 255, 255),
+			StartTransparency = 0.3,
+		},
+		CameraShake = {
+			Frequency = 28,
+			BallHit = { Magnitude = 0.15, DurationSeconds = 0.15 },
+			WallHit = { Magnitude = 0.4, DurationSeconds = 0.3 },
+			Goal = { Magnitude = 0.9, DurationSeconds = 0.5 },
+		},
 	},
 	Diagnostics = {
 		StrikeTrace = false,
@@ -169,7 +251,15 @@ end
 requirePositive(Module.Ball.Radius, "Ball Radius")
 requirePositive(Module.Ball.Height, "Ball Height")
 requirePositive(Module.Ball.Speed, "Ball Speed")
-requirePositive(Module.Ball.BounceSpeedLoss, "Ball BounceSpeedLoss")
+-- loss ~= loss catches NaN, which passes every range check
+local bounceLoss = Module.Ball.BounceSpeedLoss
+if bounceLoss ~= bounceLoss or bounceLoss < 0 or bounceLoss == math.huge then
+	error(`Wall Defense Ball BounceSpeedLoss must be 0 or more and finite, got {bounceLoss}`)
+end
+requirePositive(Module.Ball.MaxSpeed, "Ball MaxSpeed")
+if Module.Ball.MaxSpeed < Module.Ball.Speed then
+	error("Wall Defense Ball MaxSpeed must not be below Speed")
+end
 -- multiplier ~= multiplier catches NaN, which passes every range check
 if Module.Ball.StrikeSpeedMultiplier ~= Module.Ball.StrikeSpeedMultiplier or Module.Ball.StrikeSpeedMultiplier < 1 then
 	error(`Wall Defense Ball StrikeSpeedMultiplier must be 1 or more, got {Module.Ball.StrikeSpeedMultiplier}`)
@@ -186,6 +276,15 @@ end
 requirePositive(Module.Strike.Radius, "Strike Radius")
 requirePositive(Module.Strike.CooldownSeconds, "Strike CooldownSeconds")
 requirePositive(Module.Strike.MaxRewindSeconds, "Strike MaxRewindSeconds")
+requirePositive(Module.Strike.GoalSaveSeconds, "Strike GoalSaveSeconds")
+if Module.Strike.GoalSaveSeconds > Module.Strike.MaxRewindSeconds then
+	error("Wall Defense Strike GoalSaveSeconds must not exceed MaxRewindSeconds")
+end
+-- angle ~= angle catches NaN, which passes every range check
+local duelAngle = Module.Strike.DuelAimHalfAngleDegrees
+if duelAngle ~= duelAngle or duelAngle <= 0 or duelAngle > 180 then
+	error(`Wall Defense Strike DuelAimHalfAngleDegrees must be above 0 and at most 180, got {duelAngle}`)
+end
 requirePositive(Module.Strike.MaxPositionErrorStuds, "Strike MaxPositionErrorStuds")
 requirePositive(Module.Strike.ServerToleranceStuds, "Strike ServerToleranceStuds")
 requirePositive(Module.Strike.ClientToleranceStuds, "Strike ClientToleranceStuds")
@@ -214,5 +313,30 @@ requirePositive(Module.Movement.ReplicationGraceSeconds, "Movement ReplicationGr
 requirePositive(Module.Movement.SettleSeconds, "Movement SettleSeconds")
 requirePositive(Module.Movement.BoundsMarginStuds, "Movement BoundsMarginStuds")
 requirePositive(Module.Simulation.StepSeconds, "Simulation StepSeconds")
+requirePositive(Module.TestMatch.CountdownSeconds, "TestMatch CountdownSeconds")
+requirePositive(Module.TestMatch.ResultSeconds, "TestMatch ResultSeconds")
+requirePositive(Module.ClassicDefense.Lives, "ClassicDefense Lives")
+if Module.ClassicDefense.Lives % 1 ~= 0 then
+	error(`Wall Defense ClassicDefense Lives must be a whole number, got {Module.ClassicDefense.Lives}`)
+end
+requirePositive(Module.ClassicDefense.WallLowerSeconds, "ClassicDefense WallLowerSeconds")
+requirePositive(Module.Feedback.HitFlash.DurationSeconds, "Feedback HitFlash DurationSeconds")
+local flashStart = Module.Feedback.HitFlash.StartTransparency
+-- flashStart ~= flashStart catches NaN, which passes every range check
+if flashStart ~= flashStart or flashStart < 0 or flashStart > 1 then
+	error(`Wall Defense Feedback HitFlash StartTransparency must be from 0 to 1, got {flashStart}`)
+end
+requirePositive(Module.Feedback.CameraShake.Frequency, "Feedback CameraShake Frequency")
+local function requireShakeProfile(profile: CameraShakeProfile, name: string)
+	-- magnitude ~= magnitude catches NaN, which passes every range check
+	local magnitude = profile.Magnitude
+	if magnitude ~= magnitude or magnitude < 0 or magnitude == math.huge then
+		error(`Wall Defense Feedback CameraShake {name} Magnitude must be 0 or more, got {magnitude}`)
+	end
+	requirePositive(profile.DurationSeconds, `Feedback CameraShake {name} DurationSeconds`)
+end
+requireShakeProfile(Module.Feedback.CameraShake.BallHit, "BallHit")
+requireShakeProfile(Module.Feedback.CameraShake.WallHit, "WallHit")
+requireShakeProfile(Module.Feedback.CameraShake.Goal, "Goal")
 
 return Module

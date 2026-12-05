@@ -68,7 +68,18 @@ Placeholder: `src/world/SoloCourt.model.json`, read by `src/server/Court.luau` (
 
 The Court needs the model fixed in place once built (a clone is moved before the Court is built); it reads the frame and bounds once. The ball height, radius, speed and launch spread come from `src/shared/WallDefenseConfig.luau`, not from attributes. The reset boundary is the near wall's inner face. The ball is not an Instance in the model: each client draws a local ball from the server's events (see the Presentation row in [architecture.md](architecture.md)), so the Court needs no ball Part. Set the model's `ModelStreamingMode` to Atomic.
 
-Not yet defined: territories, ball spawns and walls for more than one Player (0.2 onward).
+## Wall Defense Duel Court
+
+Placeholder: `src/world/DuelCourt.model.json`, a Venue with `VenueId = "DuelCourt"`, read by `Court.new(model)`. It has the Solo Court's `Floor`, `LeftWall`, `RightWall`, `FarWall`, `NearWall` and `BallSpawn` (the 40 by 80 stud floor, with the `BallSpawn` at the center), with the same meanings, except that `PlayerSpawn` is not used and both end walls are Walls: a ball touching one ricochets and reports a Wall hit (see [architecture.md](architecture.md#classic-defense-1v1-02-approved-plan-2026-12-05)). The `Territories` folder is what makes a Court a duel:
+
+| Child | Type | Contract |
+| --- | --- | --- |
+| `Territories.Near`, `Territories.Far` | Folder | One per Territory, named for the end wall it owns. Both are required once `Territories` exists. |
+| `Territories.<Id>.Area` | BasePart | The Territory's extent. Axis-aligned with `Floor` and inside the walls' inner faces; a Player assigned the Territory is held to it (height is not checked). The two Areas meet at the midline. |
+| `Territories.<Id>.Spawn` | BasePart, tag `VenueSpawn` | Inside its `Area`. The character is placed 3 studs above its `CFrame`, so its rotation is the facing: `Near` unrotated faces the far wall, `Far` is turned 180 degrees. |
+| `Midline` | BasePart, anchored | Optional and unread by code. A collidable barrier on the line between the Areas that keeps characters apart; the ball is not an Instance, so it passes through. |
+
+`Court.new` errors with the missing name if the contract is broken. The placeholder is not parked in `ServerStorage` yet, so it stands in the world until the Test Match harness (step 6) takes it. The ball still launches toward the near wall; step 6 sets launch direction.
 
 ## Replacing a placeholder with a Blender model
 

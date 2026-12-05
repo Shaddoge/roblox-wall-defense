@@ -1,0 +1,165 @@
+{
+  "className": "Model",
+  "properties": {
+    "Tags": ["Venue"],
+    "ModelStreamingMode": "Atomic"
+  },
+  "attributes": {
+    "VenueId": "DuelCourt"
+  },
+  "children": [
+    {
+      "name": "Floor",
+      "className": "Part",
+      "properties": {
+        "Anchored": true,
+        "Size": [40, 2, 80],
+        "Position": [0, 99, 1000],
+        "Color": [0.6, 0.62, 0.65],
+        "Material": "SmoothPlastic"
+      }
+    },
+    {
+      "name": "LeftWall",
+      "className": "Part",
+      "properties": {
+        "Anchored": true,
+        "Size": [2, 12, 82],
+        "Position": [-21, 106, 1000],
+        "Color": [0.85, 0.85, 0.88],
+        "Material": "SmoothPlastic"
+      }
+    },
+    {
+      "name": "RightWall",
+      "className": "Part",
+      "properties": {
+        "Anchored": true,
+        "Size": [2, 12, 82],
+        "Position": [21, 106, 1000],
+        "Color": [0.85, 0.85, 0.88],
+        "Material": "SmoothPlastic"
+      }
+    },
+    {
+      "name": "FarWall",
+      "className": "Part",
+      "properties": {
+        "Anchored": true,
+        "Size": [44, 12, 2],
+        "Position": [0, 106, 959],
+        "Color": [0.25, 0.5, 0.9],
+        "Material": "SmoothPlastic"
+      }
+    },
+    {
+      "name": "NearWall",
+      "className": "Part",
+      "properties": {
+        "Anchored": true,
+        "Size": [44, 12, 2],
+        "Position": [0, 106, 1041],
+        "Color": [0.9, 0.3, 0.3],
+        "Material": "SmoothPlastic"
+      }
+    },
+    {
+      "name": "Midline",
+      "className": "Part",
+      "properties": {
+        "Anchored": true,
+        "Size": [40, 12, 1],
+        "Position": [0, 106, 1000],
+        "Color": [1, 1, 1],
+        "Transparency": 0.7,
+        "Material": "Glass"
+      }
+    },
+    {
+      "name": "BallSpawn",
+      "className": "Part",
+      "properties": {
+        "Anchored": true,
+        "CanCollide": false,
+        "CanQuery": false,
+        "CanTouch": false,
+        "Transparency": 1,
+        "Size": [1, 1, 1],
+        "Position": [0, 102.5, 1000]
+      }
+    },
+    {
+      "name": "Territories",
+      "className": "Folder",
+      "children": [
+        {
+          "name": "Far",
+          "className": "Folder",
+          "children": [
+            {
+              "name": "Area",
+              "className": "Part",
+              "properties": {
+                "Anchored": true,
+                "CanCollide": false,
+                "CanQuery": false,
+                "CanTouch": false,
+                "Transparency": 1,
+                "Size": [40, 1, 40],
+                "Position": [0, 100.5, 980]
+              }
+            },
+            {
+              "name": "Spawn",
+              "className": "Part",
+              "properties": {
+                "Anchored": true,
+                "CanCollide": false,
+                "CanQuery": false,
+                "CanTouch": false,
+                "Transparency": 1,
+                "Size": [4, 1, 4],
+                "Position": [0, 100.5, 985],
+                "Orientation": [0, 180, 0],
+                "Tags": ["VenueSpawn"]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Near",
+          "className": "Folder",
+          "children": [
+            {
+              "name": "Area",
+              "className": "Part",
+              "properties": {
+                "Anchored": true,
+                "CanCollide": false,
+                "CanQuery": false,
+                "CanTouch": false,
+                "Transparency": 1,
+                "Size": [40, 1, 40],
+                "Position": [0, 100.5, 1020]
+              }
+            },
+            {
+              "name": "Spawn",
+              "className": "Part",
+              "properties": {
+                "Anchored": true,
+                "CanCollide": false,
+                "CanQuery": false,
+                "CanTouch": false,
+                "Transparency": 1,
+                "Size": [4, 1, 4],
+                "Position": [0, 100.5, 1015],
+                "Tags": ["VenueSpawn"]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -27,8 +27,11 @@ local Trove = require(ReplicatedStorage.Packages.trove)
 local BallSimulation = require(ReplicatedStorage.Shared.BallSimulation)
 local CourtBallMessage = require(ReplicatedStorage.Shared.CourtBallMessage)
 local PlayerAttributes = require(ReplicatedStorage.Shared.PlayerAttributes)
+local StrikeAim = require(ReplicatedStorage.Shared.StrikeAim)
 local StrikeTrace = require(ReplicatedStorage.Shared.StrikeTrace)
 local WallDefenseConfig = require(ReplicatedStorage.Shared.WallDefenseConfig)
+local CameraShake = require(script.Parent.CameraShake)
+local CourtFeedback = require(script.Parent.CourtFeedback)
 local CourtInputController = require(script.Parent.CourtInputController)
 local StrikeRangeIndicator = require(script.Parent.StrikeRangeIndicator)
 
@@ -37,6 +40,8 @@ type View = {
 	Frame: CFrame,
 	FloorTop: number,
 	Bounds: BallSimulation.Bounds,
+	-- How this Player's strikes are limited, as the server sent it
+	Aim: StrikeAim.AimRule?,
 	-- The course the ball is on; what is drawn is this plus Offset
 	State: BallSimulation.State,
 	-- A correction being blended in: where the ball was drawn minus where the
@@ -48,6 +53,9 @@ type View = {
 	LastPredictedAt: number,
 	Ball: Part,
 	Range: StrikeRangeIndicator.StrikeRangeIndicator,
+	-- Nil when the Court's model had not replicated, so Lives and hit flashes
+	-- are missing but the ball is not
+	Feedback: CourtFeedback.CourtFeedback?,
 	-- os.clock time until which the strike pulse lasts
 	PulseUntil: number,
 	-- Kept for StrikeTrace only
@@ -89,6 +97,8 @@ local TRACE_SETTLE_SECONDS = 0.5
 -- Longer than any answer to a strike takes; the server sends none for a
 -- request it drops as malformed or from a dead Player
 local PREDICTION_TIMEOUT_SECONDS = 1
+-- Longer than the server's cooldown between a client's Sync requests
+local MODEL_RETRY_SECONDS = 0.6
 
 local Module = {}
 
@@ -195,12 +205,17 @@ local function predictStrike(view: View, aim: Vector3): string
 	end
 
 	local courtAim = view.Frame:VectorToObjectSpace(aim)
-	local strikeSpeed = WallDefenseConfig.Ball.Speed * WallDefenseConfig.Ball.StrikeSpeedMultiplier
-	local isRedirected = BallSimulation.redirect(view.State, Vector2.new(courtAim.X, courtAim.Z), strikeSpeed)
-	if not isRedirected then
+	-- The same resolution, speed and limit as the server's strike
+	local direction = StrikeAim.resolve(Vector2.new(courtAim.X, courtAim.Z), view.Aim)
+	local strikeSpeed = BallSimulation.strikeSpeed(WallDefenseConfig.Ball)
+	if
+		direction == nil
+		or not BallSimulation.redirect(view.State, direction, strikeSpeed, WallDefenseConfig.Ball.MaxSpeed)
+	then
 		return "InvalidAim"
 	end
 	view.PulseUntil = os.clock() + PULSE_SECONDS
+	CameraShake.add(WallDefenseConfig.Feedback.CameraShake.BallHit)
 	view.PendingPredictions += 1
 	view.LastPredictedAt = os.clock()
 	return "Predicted"
@@ -315,6 +330,7 @@ local function destroyView()
 	if view ~= nil then
 		currentView = nil
 		view.Trove:Destroy()
+		CameraShake.clear()
 	end
 end
 
@@ -333,12 +349,16 @@ local function createView(sync: CourtBallMessage.Sync)
 		Frame = sync.Frame,
 		FloorTop = sync.FloorTop,
 		Bounds = sync.Bounds,
+		Aim = sync.Aim,
 		State = { Position = sync.Position, Velocity = sync.Velocity },
 		Offset = Vector2.zero,
 		PendingPredictions = 0,
 		LastPredictedAt = 0,
 		Ball = ball,
 		Range = StrikeRangeIndicator.new(folder, WallDefenseConfig.Strike.Radius),
+		Feedback = if sync.Model
+			then trove:Add(CourtFeedback.new(folder, sync.Model, sync.Frame, sync.FloorTop, sync.Bounds))
+			else nil,
 		PulseUntil = 0,
 		Trace = {
 			LastRenderDelta = 0,
@@ -354,6 +374,17 @@ local function createView(sync: CourtBallMessage.Sync)
 	end)
 	folder.Parent = workspace
 	currentView = view
+
+	-- A Court created in the same moment as its Sync can arrive before its model
+	-- has replicated, which reaches the client as nil. Ask again until it has.
+	if sync.Model == nil then
+		trove:Add(task.delay(MODEL_RETRY_SECONDS, function()
+			local remote = requestCourtSync
+			if currentView == view and remote ~= nil then
+				remote:FireServer()
+			end
+		end))
+	end
 end
 
 local function onCourtBallMessage(message: CourtBallMessage.Message)
@@ -378,15 +409,36 @@ local function onCourtBallMessage(message: CourtBallMessage.Message)
 		view.PendingPredictions = 0
 	end
 
+	-- Not a change of course: the ball only meets a different rule at that end from
+	-- now on, whichever course it is on
+	if event.Kind == "WallBroken" then
+		if event.Wall == "Far" then
+			view.Bounds.FarBehavior = "Miss"
+		elseif event.Wall == "Near" then
+			view.Bounds.NearBehavior = "Miss"
+		end
+		return
+	end
+
+	-- The ball is over, so unlike a Miss it is applied even with a predicted strike
+	-- unanswered: the server will refuse that strike, and the ball must not fly on
+	-- until its answer arrives
+	if event.Kind == "Stop" then
+		view.PendingPredictions = 0
+		view.PulseUntil = 0
+		setCourse(view, event.Position, Vector2.zero, event.Time, false, math.huge)
+		return
+	end
+
 	--[[
-		While a predicted strike is unanswered, a Bounce or Miss comes from the
+		While a predicted strike is unanswered, a Bounce, WallHit or Miss comes from the
 		course the strike replaced: the server sends its Strike before any event
 		of the new course, on the same remote. That Strike already includes them,
 		so applying one would only undo the prediction until it arrives. A Miss
 		the strike came too late to save is answered by a Correct that slides the
 		ball there instead.
 	]]
-	local isStaleEvent = event.Kind == "Bounce" or event.Kind == "Miss"
+	local isStaleEvent = event.Kind == "Bounce" or event.Kind == "WallHit" or event.Kind == "Miss"
 	if isStaleEvent and view.PendingPredictions > 0 then
 		if StrikeTrace.isEnabled() then
 			StrikeTrace.log("C", "message", "kind", event.Kind, "sent", event.Time, "ignored", "PendingStrike")
@@ -412,7 +464,16 @@ local function onCourtBallMessage(message: CourtBallMessage.Message)
 		else
 			-- Another Player's strike, or one this client judged out of range
 			view.PulseUntil = os.clock() + PULSE_SECONDS
+			CameraShake.add(WallDefenseConfig.Feedback.CameraShake.BallHit)
 		end
+	elseif event.Kind == "WallHit" then
+		-- Shown at the bounce, before the Life is committed: a late save can still cancel it
+		if view.Feedback ~= nil then
+			view.Feedback:FlashWallAt(event.Position)
+		end
+		CameraShake.add(WallDefenseConfig.Feedback.CameraShake.WallHit)
+	elseif event.Kind == "Miss" then
+		CameraShake.add(WallDefenseConfig.Feedback.CameraShake.Goal)
 	elseif event.Kind == "Correct" then
 		view.PendingPredictions = math.max(view.PendingPredictions - 1, 0)
 		view.PulseUntil = 0

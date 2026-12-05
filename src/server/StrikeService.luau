@@ -103,7 +103,8 @@ local function judgeStrike(player: Player, aim: unknown, clickTime: unknown, pos
 		record.ClaimedPosition = serverPosition + offset
 		record.ClampedStuds = math.max(offset.Magnitude - maxError, 0)
 	end
-	local result = court:TryStrike(strikerPosition, court:ToCourtDirection(aimDirection), rewindSeconds, courtTrace)
+	local result =
+		court:TryStrike(player, strikerPosition, court:ToCourtDirection(aimDirection), rewindSeconds, courtTrace)
 	if result ~= "Struck" then
 		CourtBallService.correct(player)
 	end

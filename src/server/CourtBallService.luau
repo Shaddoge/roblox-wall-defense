@@ -38,9 +38,16 @@ local subscriptions: { [Player]: Trove.Trove? } = {}
 local cooldowns: { [Player]: Cooldown.Cooldown? } = {}
 local correctCooldowns: { [Player]: Cooldown.Cooldown? } = {}
 
-local function sendEvent(player: Player, kind: CourtBallMessage.EventKind, position: Vector2, velocity: Vector2)
+local function sendEvent(
+	player: Player,
+	kind: CourtBallMessage.EventKind,
+	position: Vector2,
+	velocity: Vector2,
+	wall: ("Far" | "Near")?
+)
 	local message: CourtBallMessage.Event = {
 		Kind = kind,
+		Wall = wall,
 		Position = position,
 		Velocity = velocity,
 		Time = workspace:GetServerTimeNow(),
@@ -53,6 +60,8 @@ local function sendSync(player: Player, court: Court.Court)
 	local message: CourtBallMessage.Sync = {
 		Kind = "Sync",
 		Frame = snapshot.Frame,
+		Model = court.Model,
+		Aim = court:GetAimRule(player),
 		FloorTop = snapshot.FloorTop,
 		Bounds = snapshot.Bounds,
 		Position = snapshot.Position,
@@ -85,6 +94,12 @@ local function subscribe(player: Player, court: Court.Court)
 	end)
 	trove:Connect(court.BallEvent, function(event)
 		sendEvent(player, event.Kind, event.Position, event.Velocity)
+	end)
+	trove:Connect(court.BallStopped, function(position: Vector2)
+		sendEvent(player, "Stop", position, Vector2.zero)
+	end)
+	trove:Connect(court.WallBroken, function(id)
+		sendEvent(player, "WallBroken", Vector2.zero, Vector2.zero, id)
 	end)
 
 	sendSync(player, court)
@@ -134,6 +149,22 @@ function Module.correct(player: Player)
 
 	local snapshot = court:GetBallSnapshot()
 	sendEvent(player, "Correct", snapshot.Position, snapshot.Velocity)
+end
+
+--[[
+	Sends the Player a fresh Sync of their Session's current Court and
+	subscribes them to it. For a Court that replaced the one they were
+	subscribed to, since InCourt may not change and so would not make the client
+	ask. Does nothing for a Player with no Court.
+]]
+function Module.resync(player: Player)
+	local court = CourtActionGuard.getCourt(player)
+	if court == nil then
+		unsubscribe(player)
+		return
+	end
+
+	subscribe(player, court)
 end
 
 function Module.init() end

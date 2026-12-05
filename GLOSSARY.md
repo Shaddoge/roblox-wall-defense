@@ -108,16 +108,24 @@ _Avoid_: Pad, portal
 The playing field of one Session inside a Venue: its walls, each Participant's Territory, the Ball spawn and the reset boundary. Each Court has its own Ball.
 _Avoid_: Arena (for the space), map, pitch
 
+**Duel Court**:
+A Court for two Participants, with one Territory at each end, a midline between them and a Wall on each end wall.
+_Avoid_: 1v1 map
+
 **Territory**:
 The defended area of one Participant on a Court, holding their Wall and their spawn.
 _Avoid_: Zone, base, goal
 
 **Wall**:
-A Participant's defense on their Territory. Damage to it, not to the character, eliminates its owner.
-_Avoid_: Base, goal, tower
+A Participant's defense on their Territory. It has Lives, and when they run out it disappears and opens the Goal Area. Damage to it, not to the character, eliminates its owner.
+_Avoid_: Base, tower
+
+**Goal Area**:
+The space behind a Participant's Wall. Once the Wall is gone, the Ball reaching it eliminates the owner. Classic Defense has one Wall per Participant and Breakthrough three Panels, and in both the Ball must still reach the Goal Area.
+_Avoid_: Goal, Danger Zone (the Breakthrough name for the same area)
 
 **Lives**:
-In Classic Defense, a Wall's remaining hits. Each distinct Ball hit removes one, and zero eliminates the owner.
+In Classic Defense, a Wall's remaining hits. Each distinct Ball hit removes one; at zero the Wall disappears, but the owner is eliminated only when the Ball then reaches the Goal Area. They persist for the whole Match.
 _Avoid_: Health, HP
 
 **Panel**:
@@ -159,6 +167,10 @@ _Avoid_: Panel mode
 **Solo Practice**:
 A development-only Session where one Player plays the Ball mechanics alone on a Court with a passive return Wall. It is not a Match and grants no Rewards, Stats or Points.
 _Avoid_: Free Battle, solo Match, bot match
+
+**Test Match**:
+A development-only, Studio-only Session in which two Players play Classic Defense on a Duel Court, with a Countdown, a Result and a rematch. It runs outside `ArenaService`, so it is not an Arena Match and grants no Rewards, Stats or Points.
+_Avoid_: Arena Match, practice match
 
 ### Results
 

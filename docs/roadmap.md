@@ -12,12 +12,21 @@ Mechanics and acceptance tests are in [gameplay-rules.md](gameplay-rules.md). De
   - [x] Developer review, and the decisions listed in the setup report.
   - [x] New Roblox experience and place created; its ids are in the README and `servePlaceIds` in `default.project.json` limits Rojo to it.
 - [x] **0.1 — Solo Rally.** Graybox return-wall court; one fixed-height ball; reliable ricochets; bat area strike with a directional return; cooldown dash; quick reset; basic feedback; PC and touch controls. No lives or panels, parry, queue integration or polished animation. Acceptance tests R-1 to R-10 in [gameplay-rules.md](gameplay-rules.md).
-- [ ] **0.2 — Classic Defense 1v1 ← current.** Opposite territories, wall lives, self-damage and elimination; local test match flow.
+- [ ] **0.2 — Classic Defense 1v1 ← current.** Opposite territories, wall lives, self-damage and elimination; local test match flow. Acceptance tests C-1 to C-11 in [gameplay-rules.md](gameplay-rules.md); plan in [architecture.md](architecture.md#classic-defense-1v1-02-approved-plan-2026-12-05). One step per review:
+  - [x] 1. Plan, decisions and acceptance tests in the docs.
+  - [x] 2. Ball rule: configurable end-wall behavior (Reflect, Miss, owned Wall).
+  - [x] 3. Duel Court model and Territories in `Court`.
+  - [x] 4. Strike barriers and pending Wall damage in `Court`.
+  - [x] 5. Classic Defense rules: Lives, self-damage, elimination.
+  - [x] 6. Studio Test Match harness: auto-pair, Countdown, Result, rematch.
+  - [x] 7. Feedback: Lives on each Wall, hit flash, result banner, configurable camera shake.
+  - [ ] 8. Two-client Studio playtest of C-1 to C-10.
+  - [ ] 9. Server movement history replacing the 16-stud position claim (C-11).
 - [ ] **0.3 — Breakthrough 1v1.** Three panels, exposed Danger Zone, destruction and elimination rules.
 - [ ] **0.4 — FFA.** Four-player validation, then three-player fairness and layout; survivors keep state and eliminated walls become neutral.
 - [ ] **0.5 — Experimental mechanics.** Evaluate parry, empowered strike, ball speed changes and mobile aiming.
 - [ ] **0.6 — Scaling.** Validate 5 to 8 Participants and alternate geometry; tune pacing and readability.
-- [ ] **0.7 — Arena integration.** Register the real modes, queue and Rewards; practice while queued; Free Battle design; disconnect and requeue; repeated and isolated Sessions.
+- [ ] **0.7 — Arena integration.** Register the real modes, queue and Rewards; practice while queued; Free Battle design; disconnect and requeue; repeated and isolated Sessions. Also: site the Arena near the Lobby with spectator walls, opaque low and half transparent high (see [gameplay-rules.md](docs/gameplay-rules.md#future-arena-spectator-view-2026-12-05-for-07)).
 - [ ] **0.8+ — Presentation and playtesting.** Custom R15 animations, bat and ball assets, Cosmetic presentation, onboarding and commercial validation.
 
 ## Deferred
