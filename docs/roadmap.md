@@ -22,8 +22,15 @@ Mechanics and acceptance tests are in [gameplay-rules.md](gameplay-rules.md). De
   - [x] 7. Feedback: Lives on each Wall, hit flash, result banner, configurable camera shake.
   - [x] 8. Two-client Studio playtest of C-1 to C-10.
   - [x] 9. Server movement history replacing the 16-stud position claim (C-11).
-- [ ] **0.3 — Breakthrough 1v1 ← current.** Three panels, exposed Danger Zone, destruction and elimination rules.
-- [ ] **0.4 — FFA.** Four-player validation, then three-player fairness and layout; survivors keep state and eliminated walls become neutral.
+- [x] **0.3 — Breakthrough 1v1.** Three panels, exposed Danger Zone, destruction and elimination rules. Acceptance tests B-1 to B-11 in [gameplay-rules.md](gameplay-rules.md); plan in [architecture.md](architecture.md#breakthrough-1v1-03-approved-plan-2026-12-05). One step per review:
+  - [x] 1. Plan, decisions and acceptance tests in the docs.
+  - [x] 2. Ball rule: Panels per end wall in `BallSimulation`.
+  - [x] 3. Breakthrough Court model and Panels in `Court`.
+  - [x] 4. One rules module for both modes (Panels with hits per Panel).
+  - [x] 5. Test Match mode in config.
+  - [x] 6. Feedback: per-Panel hit flash, broken Panel, Danger Zone strip.
+  - [x] 7. Two-client Studio playtest of B-1 to B-11.
+- [ ] **0.4 — FFA ← current.** Four-player validation, then three-player fairness and layout; survivors keep state and eliminated walls become neutral.
 - [ ] **0.5 — Experimental mechanics.** Evaluate parry, empowered strike, ball speed changes and mobile aiming.
 - [ ] **0.6 — Scaling.** Validate 5 to 8 Participants and alternate geometry; tune pacing and readability.
 - [ ] **0.7 — Arena integration.** Register the real modes, queue and Rewards; practice while queued; Free Battle design; disconnect and requeue; repeated and isolated Sewdssions. Also: site the Arena near the Lobby with spectator walls, opaque low and half transparent high (see [gameplay-rules.md](docs/gameplay-rules.md#future-arena-spectator-view-2026-12-05-for-07)).

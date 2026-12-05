@@ -1,17 +1,17 @@
 --!strict
 
 --[[
-	The Test Match, a Studio-only harness for building Classic Defense without
-	the Lobby, queue or an Arena Match. It pairs two Players who are in Solo
-	Practice, gives the pair their own Session and a copy of the Duel Court, and
-	runs rounds: a Countdown, the rules (see ClassicDefense), a Result, then a
-	rematch on a fresh Court. It grants no Rewards, Stats or Points. A Player
-	leaving, or being removed from the Session, ends the Match and the other
-	Player returns to Solo Practice.
+	The Test Match, a Studio-only harness for building Classic Defense and
+	Breakthrough without the Lobby, queue or an Arena Match. It pairs two Players
+	who are in Solo Practice, gives the pair their own Session and a copy of the
+	Court of WallDefenseConfig.TestMatch.Mode, and runs rounds: a Countdown, the
+	rules (see DefenseRules), a Result, then a rematch on a fresh Court. It
+	grants no Rewards, Stats or Points. A Player leaving, or being removed from
+	the Session, ends the Match and the other Player returns to Solo Practice.
 
 	It does nothing outside Studio, or unless WallDefenseConfig.TestMatch and
 	Practice are both enabled, so the Lobby, Free Battle and Arena behave as
-	before. Courts and ClassicDefense know nothing of this service.
+	before. Courts and DefenseRules know nothing of this service.
 ]]
 
 local CollectionService = game:GetService("CollectionService")
@@ -24,10 +24,10 @@ local Trove = require(ReplicatedStorage.Packages.trove)
 
 local PlayerAttributes = require(ReplicatedStorage.Shared.PlayerAttributes)
 local WallDefenseConfig = require(ReplicatedStorage.Shared.WallDefenseConfig)
-local ClassicDefense = require(script.Parent.ClassicDefense)
 local Court = require(script.Parent.Court)
 local CourtBallService = require(script.Parent.CourtBallService)
 local CourtRegistry = require(script.Parent.CourtRegistry)
+local DefenseRules = require(script.Parent.DefenseRules)
 local GoalFeedService = require(script.Parent.GoalFeedService)
 local MovementGuard = require(script.Parent.MovementGuard)
 local PlayerService = require(script.Parent.PlayerService)
@@ -54,7 +54,22 @@ type Match = {
 	Trove: Trove.Trove,
 }
 
-local COURT_VENUE_ID = "DuelCourt"
+-- What each mode plays on: the Court's VenueId and the hits each Panel takes. A
+-- Classic Defense Wall is one Panel whose hits are its Lives.
+local MODES: { [WallDefenseConfig.TestMatchMode]: { VenueId: string, HitsPerPanel: () -> number } } = {
+	ClassicDefense = {
+		VenueId = "DuelCourt",
+		HitsPerPanel = function()
+			return WallDefenseConfig.ClassicDefense.Lives
+		end,
+	},
+	Breakthrough = {
+		VenueId = "BreakthroughCourt",
+		HitsPerPanel = function()
+			return WallDefenseConfig.Breakthrough.HitsPerPanel
+		end,
+	},
+}
 -- Each Match's Court copy sits this far along X from the template, so Matches
 -- running at once do not share a floor
 local COURT_SPACING_STUDS = 100
@@ -67,9 +82,9 @@ local template: Model? = nil
 local matches: { [Player]: Match? } = {}
 local usedSlots: { [number]: true? } = {}
 
-local function findTemplate(): Model?
+local function findTemplate(venueId: string): Model?
 	for _, venue in CollectionService:GetTagged("Venue") do
-		if venue:IsA("Model") and venue:GetAttribute("VenueId") == COURT_VENUE_ID then
+		if venue:IsA("Model") and venue:GetAttribute("VenueId") == venueId then
 			return venue
 		end
 	end
@@ -142,7 +157,7 @@ function Module._StartRound(match: Match)
 	for index, player in match.Players do
 		local id = territoryIds[index]
 		if id == nil or not court:AssignTerritory(player, id) then
-			error(`Test Match: the Duel Court has no Territory for {player.Name}`)
+			error(`Test Match: the Court has no Territory for {player.Name}`)
 		end
 	end
 
@@ -151,14 +166,16 @@ function Module._StartRound(match: Match)
 		CourtRegistry.unregister(match.Session)
 	end)
 
-	local rules = trove:Add(ClassicDefense.new(court, match.Players))
-	trove:Connect(rules.LifeLost, function(player: Player, livesLeft: number)
-		print(`Test Match {match.Session.Id}: {player.Name} has {livesLeft} Lives`)
+	local rules = trove:Add(DefenseRules.new(court, match.Players, {
+		HitsPerPanel = MODES[WallDefenseConfig.TestMatch.Mode].HitsPerPanel(),
+	}))
+	trove:Connect(rules.PanelHit, function(player: Player, panel: number, hitsLeft: number)
+		print(`Test Match {match.Session.Id}: {player.Name}'s Panel {panel} has {hitsLeft} hits left`)
 	end)
-	trove:Connect(rules.WallBroken, function(player: Player)
-		print(`Test Match {match.Session.Id}: {player.Name}'s Wall is broken`)
+	trove:Connect(rules.PanelBroken, function(player: Player, panel: number)
+		print(`Test Match {match.Session.Id}: {player.Name}'s Panel {panel} is broken`)
 	end)
-	-- A goal is a Goal for whoever ClassicDefense credits; a self goal has none
+	-- A goal is a Goal for whoever DefenseRules credits; a self goal has none
 	trove:Connect(rules.Eliminated, function(victim: Player, credited: Player?)
 		GoalFeedService.announce(victim, credited, match.Players)
 	end)
@@ -286,15 +303,21 @@ end
 function Module.init() end
 
 function Module.start()
-	local courtTemplate = findTemplate()
-	if courtTemplate == nil then
-		warn(`TestMatchService: no Venue tagged with VenueId "{COURT_VENUE_ID}", so the Test Match is disabled`)
-		return
+	-- Every mode's Court is hidden even when the Test Match is off, so a
+	-- placeholder Court is never left standing in the live world
+	for _, mode in MODES do
+		local modelTemplate = findTemplate(mode.VenueId)
+		if modelTemplate ~= nil then
+			modelTemplate.Parent = ServerStorage
+		end
 	end
 
-	-- Hidden even when the Test Match is off, so the placeholder Court is
-	-- never left standing in the live world
-	courtTemplate.Parent = ServerStorage
+	local venueId = MODES[WallDefenseConfig.TestMatch.Mode].VenueId
+	local courtTemplate = findTemplate(venueId)
+	if courtTemplate == nil then
+		warn(`TestMatchService: no Venue tagged with VenueId "{venueId}", so the Test Match is disabled`)
+		return
+	end
 
 	if not (RunService:IsStudio() and WallDefenseConfig.TestMatch.Enabled and WallDefenseConfig.Practice.Enabled) then
 		return

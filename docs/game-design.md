@@ -46,7 +46,7 @@ These are references for feel, not requirements.
 ### Arena modes
 
 - **Classic Defense (Confirmed):** a wall has lives, and each distinct ball hit removes one. Zero lives eliminates its owner. The ball reflects off the wall. Two lives is a **Proposed** starting value (set 2026-12-05, was three).
-- **Breakthrough (Confirmed):** each Player has exactly three destructible wall panels and a Danger Zone behind them. **Proposed:** one hit destroys a panel, the breaking hit still reflects, and a later ball entering the exposed Danger Zone eliminates the owner. No repair at first.
+- **Breakthrough (Confirmed):** each Player has exactly three destructible wall panels side by side and a Danger Zone behind them. Breaking a panel opens a gap at that place, and a later ball entering the Danger Zone through any gap eliminates the owner (confirmed 2026-12-05), so attackers aim for the gap and defenders cover it. **Proposed:** one hit destroys a panel, the breaking hit still reflects. No repair at first.
 
 Both modes are **Deferred** to milestones 0.2 and 0.3, and are registered as Arena Modes only at 0.7.
 

@@ -2,6 +2,27 @@
 
 Newest entry first. Each entry records what was observed, what changed because of it, and the next test. Fun is judged by the developer; record the verdict in their words, not as a claim.
 
+## 2026-12-05: Scripted B-1 to B-11 (0.3 step 7, partial)
+
+**Observed (Studio multiplayer playtest, 2 clients in a Breakthrough Test Match; the server script drove scratch Courts cloned from the `ServerStorage` templates, with both real Players as participants, stepping `_Step` by hand and placing the ball; not a real connection, no human feel check). "Far owner" below is Player1; the Players' UserIds are -1 and -2.**
+
+- **B-1:** both Players stood at Z 15 and -15 from the floor center, facing the center (look dot 1.00), health 100; one Breakthrough Court in the workspace; each client drew 3 markers, 3 Danger Zone segments and a 4-edge outline per end (see architecture.md step 6).
+- **B-2, B-6:** a straight ball at Panel 2, the Far owner struck last (self-hit): the hit committed 0.2 s after the impact, only Panel 2 broke (hits left 1/0/1, colliders on/off/on), the ball had already reflected (Z velocity +40), and the striker was named.
+- **B-3:** a save judged 0.1 s before a hit that reached the server 0.05 s after it: `Struck`, no commit, hits left 1, collider on. A ball into the left corner committed one hit, on Panel 1; into the right corner, one hit, on Panel 3.
+- **B-4 (server rule only):** with Panel 2 broken, a ball over Panel 1 committed a hit and reflected; a ball over Panel 2 stopped at the line.
+- **B-5:** the Danger Zone entry committed 0.1 s after the Miss: Eliminated with the opponent credited, round finished, ball velocity zero, `Scorer` attribute set to the opponent's UserId, character health 100. A save judged before the Miss: `Struck`, no goal, no elimination, the ball went back.
+- **B-7:** mid-round with four Panels broken, a forced `CourtBallService.resync` gave client-1 one visuals folder whose six segments were lit exactly behind the server's broken Panels (and no duplicate folder).
+- **B-8:** three rematches in a row: each began with 6 of 6 Panels standing, one Court in the workspace, and 750 workspace descendants every time; client-1 kept one visuals folder (25 children) and one banner gui.
+- **B-9:** `leave_client` on client-2 destroyed the Breakthrough Court; client-1 was back in Solo Practice with a ball and no strip.
+- **B-10 (hits per Panel 2):** after the first hit the Panel stood at 6.00 of 12 studs with its bottom on the floor, collider on, 1 hit left; after the second it was broken, collider off, transparent.
+- **B-11:** on the Duel Court the Wall is one Panel (1/1), a hit at X 11 committed against it, and with 2 Lives it lowered to 6.00 studs. Solo Court: a ball reflected at the far end, was a Miss at the near end and relaunched after the delay. A real Classic Defense round (Mode flipped) was run in step 5.
+
+**Mistakes made while testing, not bugs:** my first runs stopped before the 0.2 s hold ended (the ball hits at about 0.21 s), and my scratch Courts were first cloned from a tagged earlier clone, which already had a broken Panel. Both were rerun correctly, and the results above are the reruns.
+
+**Not checked (needs real strikes or a human):** a Player's real strike and the strike prediction against the server on the Breakthrough Court (B-4's client half, B-3 with a real click and latency); both clients seeing the same ball and Panels at the same moment on screen; how the strip, outline, flashes and the sinking Panels look (screenshots of a play client were unavailable); touch layout; Free Battle and Arena in the Lobby; Solo Practice R-1 to R-10 by hand; a Player leaving during the Result.
+
+**Next test:** play a Breakthrough duel yourself (two Studio clients or a friend): save a Panel hit, break a Panel and then hit through the gap, and say whether the strip and flashes read clearly.
+
 ## 2026-12-05: Unpredicted strike after a backward dash (0.2 step 9 follow-up)
 
 **Developer feedback (their words):** "dashing backwards to hit the ball suddenly got the ball moving quickly". Client trace: `predict=OutOfRange` with the ball 7.80 studs away (reach 7.0), then a `Strike` message with error 38.8 studs, message age 0.226 s.

@@ -134,13 +134,15 @@ local function createBallPart(): Part
 	return part
 end
 
--- Where the ball is drawn, kept inside the walls so a correction never shows it through one
+-- Where the ball is drawn, kept inside the side walls so a correction never shows it through
+-- one. Along Z it may run behind an end wall, as far as it can go (its whole body behind the
+-- wall's back face), since a ball through a broken Panel really goes there.
 local function getDrawnPosition(view: View): Vector2
 	local radius = WallDefenseConfig.Ball.Radius
 	local position = view.State.Position + view.Offset
 	return Vector2.new(
 		math.clamp(position.X, view.Bounds.MinX + radius, view.Bounds.MaxX - radius),
-		math.clamp(position.Y, view.Bounds.FarZ + radius, view.Bounds.NearZ - radius)
+		math.clamp(position.Y, view.Bounds.FarBackZ - radius, view.Bounds.NearBackZ + radius)
 	)
 end
 
@@ -412,10 +414,12 @@ local function onCourtBallMessage(message: CourtBallMessage.Message)
 	-- Not a change of course: the ball only meets a different rule at that end from
 	-- now on, whichever course it is on
 	if event.Kind == "WallBroken" then
-		if event.Wall == "Far" then
-			view.Bounds.FarBehavior = "Miss"
-		elseif event.Wall == "Near" then
-			view.Bounds.NearBehavior = "Miss"
+		local panel = event.Panel
+		if (event.Wall == "Far" or event.Wall == "Near") and panel ~= nil then
+			BallSimulation.setPanelBehavior(view.Bounds, event.Wall, panel, "Miss")
+			if view.Feedback ~= nil then
+				view.Feedback:SetPanelBroken(event.Wall, panel)
+			end
 		end
 		return
 	end

@@ -15,14 +15,16 @@ local StrikeAim = require(script.Parent.StrikeAim)
 -- Correct is the ball's state after the server refused a strike, so a client that
 -- predicted it can put the ball back. WallHit is a bounce off an owned wall. Stop is
 -- the Court ending the ball for good (a finished Match): unlike a Miss, no strike can
--- save it. WallBroken opens a Goal Area: Wall names the end, and the client
--- switches it to a Miss in its own simulation.
+-- save it. WallBroken opens a Goal Area: Wall and Panel name the place in the
+-- end, and the client switches that Panel to a Miss in its own simulation.
 export type EventKind = "Launch" | "Bounce" | "WallHit" | "Strike" | "Miss" | "Correct" | "Stop" | "WallBroken"
 
 export type Event = {
 	Kind: EventKind,
 	-- Only for WallBroken
 	Wall: ("Far" | "Near")?,
+	-- Only for WallBroken: counting from 1 at the smallest X, as BallSimulation.Event
+	Panel: number?,
 	Position: Vector2,
 	-- After the event; zero for a Miss
 	Velocity: Vector2,

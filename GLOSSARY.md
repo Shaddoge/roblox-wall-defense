@@ -129,11 +129,11 @@ In Classic Defense, a Wall's remaining hits. Each distinct Ball hit removes one;
 _Avoid_: Health, HP
 
 **Panel**:
-In Breakthrough, one of a Participant's three destructible pieces of Wall.
+In Breakthrough, one of the three destructible pieces, side by side, that make up a Participant's Wall. Breaking one opens a gap onto the Danger Zone at that place; the Panels left standing still reflect. In code, a Classic Defense Wall is a single Panel whose hits are its Lives.
 _Avoid_: Brick, tile
 
 **Danger Zone**:
-In Breakthrough, the space behind a Participant's Panels. The Ball entering it once exposed eliminates the owner.
+In Breakthrough, the space behind a Participant's Panels. The Ball entering it through the gap of any broken Panel eliminates the owner.
 _Avoid_: Goal, kill zone
 
 **Ball**:

@@ -43,11 +43,13 @@ local function sendEvent(
 	kind: CourtBallMessage.EventKind,
 	position: Vector2,
 	velocity: Vector2,
-	wall: ("Far" | "Near")?
+	wall: ("Far" | "Near")?,
+	panel: number?
 )
 	local message: CourtBallMessage.Event = {
 		Kind = kind,
 		Wall = wall,
+		Panel = panel,
 		Position = position,
 		Velocity = velocity,
 		Time = workspace:GetServerTimeNow(),
@@ -98,8 +100,8 @@ local function subscribe(player: Player, court: Court.Court)
 	trove:Connect(court.BallStopped, function(position: Vector2)
 		sendEvent(player, "Stop", position, Vector2.zero)
 	end)
-	trove:Connect(court.WallBroken, function(id)
-		sendEvent(player, "WallBroken", Vector2.zero, Vector2.zero, id)
+	trove:Connect(court.WallBroken, function(id, panel)
+		sendEvent(player, "WallBroken", Vector2.zero, Vector2.zero, id, panel)
 	end)
 
 	sendSync(player, court)

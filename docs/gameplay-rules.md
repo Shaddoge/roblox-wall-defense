@@ -71,9 +71,12 @@ The server owns the ball's trajectory, wall damage and elimination. A client onl
 - **Confirmed (2026-12-05, 0.2, replaces the next line), Goal Area:** each distinct ball hit removes one life, and a hit that takes the last life still reflects. At zero Lives the Wall disappears and the Goal Area behind it is open: the ball reaching it eliminates the owner, so a Player is never eliminated by a bounce they can still see. Classic Defense has one Wall, Breakthrough has three Panels, and in both the ball must reach the Goal Area. Lives and Panels persist for the whole Match. Entry into a Goal Area is held 0.1 s (a save clicked just before it cancels it); a Wall hit stays held 0.2 s. Every mode is last Participant or team standing, and the Arena changes with the remaining count, so 3 or more Players end up as a 1v1.
 ~~- **Confirmed, Classic Defense:** each distinct ball hit removes one life; zero lives eliminates the owner.~~
 - **Confirmed, Breakthrough:** exactly three destructible panels per Player and a Danger Zone behind them.
-- **Proposed:** two lives for Classic Defense (three for the Breakthrough panels). One hit destroys a panel, the breaking hit still reflects, and the ball entering an exposed Danger Zone eliminates the owner. No repair mechanic.
+- **Confirmed (2026-12-05, 0.3), Breakthrough layout:** the three Panels stand side by side across the end wall, each a third of its width. A broken Panel opens a gap at that place; the Panels left standing still reflect. The ball entering the Danger Zone through any gap eliminates the owner, so a Match can end after one broken Panel if the attacker then hits the gap.
+- **Proposed:** two lives for Classic Defense. One hit destroys a panel, the breaking hit still reflects, and the ball entering an exposed Danger Zone eliminates the owner. No repair mechanic.
+- **Confirmed (2026-12-05, developer), a goal needs the ball behind the wall:** touching the line at a broken Panel, or being inside the wall's thickness, is not a goal. The ball keeps going through the gap in a straight line, and the goal is scored once the whole ball is behind the wall: its center one ball radius past the wall's back face (the end wall part's outer side, 2 studs behind the line in the placeholders, so 3.5 studs past it). That moment starts the 0.1 s save hold. The Danger Zone strip starts at that back face. It applies to Classic Defense's Goal Area and to Breakthrough's Danger Zone, since both are a Miss line. Inside the gap the ball ignores the side walls and stays over the Panel it entered by; a strike that sends it back before the whole ball is through returns it to the Court. A Solo Court's near line is a Miss too, so a Solo ball now also runs behind the near wall before the reset.
+- **Proposed (0.3), Breakthrough details:** a Panel hit is held 0.2 s like a Wall hit (a save clicked before it cancels it), and a Danger Zone entry 0.1 s like a Goal Area entry. Which Panel the ball touches is decided by the ball's center X, so a ball whose center is over a standing Panel reflects even if its edge overlaps a gap. A corner hit counts once, on the outer Panel. Credit, self-damage and the Result are as in Classic Defense. The 1v1 aim cone applies.
 - **Proposed:** Goal credit goes to the last eligible opposing striker still in the Match; none for a self-hit or an unowned ball. Edge cases and assists are settled at integration.
-- **Experimental:** panel durability.
+- **Experimental:** panel durability. From 0.3 it is a config value (hits per Panel), so it can be tried without code changes.
 - **Confirmed (2026-12-05, 0.2), damage timing:** a Wall hit is pending for `Strike.MaxRewindSeconds` before it costs a life. A strike clicked before the hit that arrives within that time saves the ball and cancels the hit, as a saved Miss does at 0.1. Lives therefore update about 0.2 s after the ball visibly bounces.
 - **Proposed (0.2), Classic Defense details:** the ball reflects off a Wall and play continues; there is no relaunch after a lost life. A hit counts whoever struck last, including the owner (self-damage); a corner touching a Wall counts once. Zero Lives eliminates the owner and stops the ball; in a duel the other Player wins. The character never dies from it.
 - **Built (0.2, step 4), strike order:** a strike may not be judged earlier than another accepted strike on the same ball. The later request is refused and its client corrected, so a lagging Player can never erase an opponent's strike. This favors the lower-latency Player in a near tie.
@@ -88,6 +91,7 @@ One shared ball per Court, reflecting off neutral walls. Placeholder Parts only 
 | --- | --- | --- |
 | Rectangular solo court: side walls, far return wall, near defensive wall, player spawn, ball spawn, reset boundary | 0.1 | Proposed |
 | Symmetric two-player court, opposite territories | 0.2 | Proposed |
+| Breakthrough two-player court: the duel court with three Panels per end wall and a Danger Zone behind each | 0.3 | Proposed |
 | Square four-player arena | 0.4 | Proposed |
 | Three-player layout | 0.4 | Experimental |
 | Six and eight players, separated goal zones, adjacent-shot fairness, five and seven players | 0.6 | Experimental |
@@ -129,7 +133,9 @@ All are starting guesses. They live in `src/shared/WallDefenseConfig.luau`, neve
 | Wall damage commit delay | `Strike.MaxRewindSeconds` (0.2) | Confirmed. Not a separate value, so a save can never outlast it |
 | Test Match countdown | 3 | Proposed. Studio harness only |
 | Test Match result display | 4 | Proposed. Seconds before the rematch |
-| Breakthrough panels | 3 | Confirmed |
+| Breakthrough panels | 3 | Confirmed. Side by side, from the Court model, not config |
+| Breakthrough hits per panel | 1 | Proposed; panel durability is **Experimental** |
+| Test Match mode | Classic Defense or Breakthrough | Studio harness only; picks the Court model and the rules (0.3) |
 | Match length | unset | Must be tuned short; the longest length stays as a safety net |
 | Arena size per mode | 2 to 4 Players | Proposed |
 
@@ -163,6 +169,22 @@ Run in a two-client Studio playtest unless it says otherwise; C-5 and C-6 also u
 - **C-9:** A Player leaving mid-Match ends it; the remaining Player returns to Solo Practice and the Duel Court and Session are cleaned up.
 - **C-10:** Solo Practice still passes R-1 to R-10, and outside Studio the inherited Lobby, Free Battle and Arena are unchanged.
 - **C-11 (step 9):** A client reporting a false position cannot strike beyond the radius plus the agreed tolerance, and ordinary dash-and-strike saves at the tested latencies are not refused. Agreed tolerance (2026-12-05): the reach check above, so one false position gains at most the walking allowance (plus an accepted dash in progress), and later false positions gain nothing in that Session.
+
+## Acceptance tests for 0.3, Breakthrough 1v1
+
+Run in a two-client Studio playtest with the Test Match set to Breakthrough unless it says otherwise. The pure ball rule is also checked with a throwaway Lune script.
+
+- **B-1:** Two Players are placed in their own Territory on a Breakthrough Court, facing inward. Each end shows three Panels side by side with a visible Danger Zone behind them.
+- **B-2:** A ball hitting a standing Panel reflects, and about 0.2 s later that Panel, and only that one, breaks (with one hit per Panel). The breaking hit still reflects. Both clients show the same Panels broken.
+- **B-3:** A save clicked before a Panel hit that reaches the server within 0.2 s of it cancels the hit, and the Panel stays. A corner hit breaks only the outer Panel, once.
+- **B-4:** With one Panel broken, a ball whose center reaches the end line over a standing Panel reflects; over the broken Panel it enters the Danger Zone. The client draws the same outcome as the server, including after its own predicted strike.
+- **B-5:** A ball that only touches the Danger Zone line is not a goal; once the whole ball is behind the wall, the entry is held 0.1 s and a save clicked just before it (including while the ball is partly in the gap) cancels it. Otherwise it eliminates the owner: the ball stops, the Goal feed and the victim's banner read as in Classic Defense, nobody's character dies, and no Rewards, Stats or Points are granted.
+- **B-6:** A Panel breaks whoever struck last, and the goal credit follows C-4.
+- **B-7:** A client that syncs after Panels broke (a new Court view, or a Sync retried late) draws them broken and runs the same ball rule.
+- **B-8:** A rematch restores all six Panels. After three rematches there is no duplicate ball, Court, timer or connection.
+- **B-9:** A Player leaving mid-Match ends it, as C-9.
+- **B-10:** With hits per Panel set to 2, a Panel needs two hits and looks damaged after the first. *Experimental durability check.*
+- **B-11:** With the Test Match set to Classic Defense, C-1 to C-10 still pass on the generalized rules (one Panel per Wall), and Solo Practice still passes R-1 to R-10.
 
 ## Directional dash and strike window acceptance tests (experiment, 2026-12-05)
 
@@ -229,7 +251,7 @@ Recorded from the developer's design notes. **Nothing here is built and none of 
 
 **Not yet:** no extra ball acceleration per elimination until the pacing of contraction has been tested at the existing base speed and strike boost.
 
-**Design rule for 0.4.** Wall HP belongs to the participant's Match state, not the physical Wall, so it survives replacing the arena geometry. This already holds in 0.2: `ClassicDefense` keeps Lives per Player and the Wall's height is only a display of them (`Court:SetWallHeight`). The Test Match builds a fresh Court per round and restores Lives on purpose (C-8), which a contraction round must not do.
+**Design rule for 0.4.** Wall HP belongs to the participant's Match state, not the physical Wall, so it survives replacing the arena geometry. This already holds in 0.2: `DefenseRules` (formerly `ClassicDefense`) keeps hits per Panel per Player and the Panel's height is only a display of them (`Court:SetPanelHeight`). The Test Match builds a fresh Court per round and restores Lives on purpose (C-8), which a contraction round must not do.
 
 **Metrics to record in [playtest-log.md](playtest-log.md) once contraction exists:** total Match duration; time to the first elimination; duration of each elimination round; average interval between damaging Wall hits; successful strikes per damaging Wall hit; remaining Wall HP entering the final duel; time spent transitioning between arenas.
 

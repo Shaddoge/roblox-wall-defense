@@ -15,6 +15,8 @@ export type CameraShakeProfile = {
 	DurationSeconds: number,
 }
 
+export type TestMatchMode = "ClassicDefense" | "Breakthrough"
+
 export type WallDefenseConfig = {
 	Ball: {
 		Radius: number,
@@ -139,6 +141,10 @@ export type WallDefenseConfig = {
 		-- How long a Wall takes to drop to its next height after a hit
 		WallLowerSeconds: number,
 	},
+	Breakthrough: {
+		-- Hits each Panel takes before it breaks; above 1 is experimental
+		HitsPerPanel: number,
+	},
 	Practice: {
 		-- Studio-only Solo Practice harness; false keeps the Lobby as the spawn
 		Enabled: boolean,
@@ -146,6 +152,8 @@ export type WallDefenseConfig = {
 	TestMatch: {
 		-- Studio-only Test Match harness; needs Practice, which it pairs from
 		Enabled: boolean,
+		-- Which Court and rules the Test Match plays
+		Mode: TestMatchMode,
 		CountdownSeconds: number,
 		-- How long the Result stands before the rematch starts
 		ResultSeconds: number,
@@ -159,6 +167,21 @@ export type WallDefenseConfig = {
 			Color: Color3,
 			-- Marker transparency at the moment of the hit; 0 is solid
 			StartTransparency: number,
+		},
+		-- The strip behind each end wall, one segment per Panel, in the Wall's color
+		DangerZone: {
+			-- How far it reaches behind the end line
+			DepthStuds: number,
+			-- Segment transparency behind a standing Panel and behind a broken one
+			StandingTransparency: number,
+			OpenTransparency: number,
+			-- How long a segment takes to change when its Panel breaks
+			OpenSeconds: number,
+		},
+		-- The outline of each Territory's Area on the floor, in its Wall's color
+		AreaBoundary: {
+			ThicknessStuds: number,
+			Transparency: number,
 		},
 		CameraShake: {
 			-- Shakes per second; the shake is smooth noise, not random jumps
@@ -227,11 +250,15 @@ local Module: WallDefenseConfig = {
 		Lives = 2,
 		WallLowerSeconds = 0.25,
 	},
+	Breakthrough = {
+		HitsPerPanel = 1,
+	},
 	Practice = {
 		Enabled = true,
 	},
 	TestMatch = {
 		Enabled = true,
+		Mode = "Breakthrough",
 		CountdownSeconds = 3,
 		ResultSeconds = 4,
 	},
@@ -240,6 +267,16 @@ local Module: WallDefenseConfig = {
 			DurationSeconds = 0.35,
 			Color = Color3.fromRGB(255, 255, 255),
 			StartTransparency = 0.3,
+		},
+		DangerZone = {
+			DepthStuds = 8,
+			StandingTransparency = 0.85,
+			OpenTransparency = 0.3,
+			OpenSeconds = 0.25,
+		},
+		AreaBoundary = {
+			ThicknessStuds = 0.5,
+			Transparency = 0.4,
 		},
 		CameraShake = {
 			Frequency = 28,
@@ -334,12 +371,31 @@ if Module.ClassicDefense.Lives % 1 ~= 0 then
 	error(`Wall Defense ClassicDefense Lives must be a whole number, got {Module.ClassicDefense.Lives}`)
 end
 requirePositive(Module.ClassicDefense.WallLowerSeconds, "ClassicDefense WallLowerSeconds")
+requirePositive(Module.Breakthrough.HitsPerPanel, "Breakthrough HitsPerPanel")
+if Module.Breakthrough.HitsPerPanel % 1 ~= 0 then
+	error(`Wall Defense Breakthrough HitsPerPanel must be a whole number, got {Module.Breakthrough.HitsPerPanel}`)
+end
+if Module.TestMatch.Mode ~= "ClassicDefense" and Module.TestMatch.Mode ~= "Breakthrough" then
+	error(`Wall Defense TestMatch Mode must be "ClassicDefense" or "Breakthrough", got {Module.TestMatch.Mode}`)
+end
 requirePositive(Module.Feedback.HitFlash.DurationSeconds, "Feedback HitFlash DurationSeconds")
 local flashStart = Module.Feedback.HitFlash.StartTransparency
 -- flashStart ~= flashStart catches NaN, which passes every range check
 if flashStart ~= flashStart or flashStart < 0 or flashStart > 1 then
 	error(`Wall Defense Feedback HitFlash StartTransparency must be from 0 to 1, got {flashStart}`)
 end
+requirePositive(Module.Feedback.DangerZone.DepthStuds, "Feedback DangerZone DepthStuds")
+requirePositive(Module.Feedback.DangerZone.OpenSeconds, "Feedback DangerZone OpenSeconds")
+requirePositive(Module.Feedback.AreaBoundary.ThicknessStuds, "Feedback AreaBoundary ThicknessStuds")
+local function requireTransparency(value: number, name: string)
+	-- value ~= value catches NaN, which passes every range check
+	if value ~= value or value < 0 or value > 1 then
+		error(`Wall Defense Feedback {name} must be from 0 to 1, got {value}`)
+	end
+end
+requireTransparency(Module.Feedback.DangerZone.StandingTransparency, "DangerZone StandingTransparency")
+requireTransparency(Module.Feedback.DangerZone.OpenTransparency, "DangerZone OpenTransparency")
+requireTransparency(Module.Feedback.AreaBoundary.Transparency, "AreaBoundary Transparency")
 requirePositive(Module.Feedback.CameraShake.Frequency, "Feedback CameraShake Frequency")
 local function requireShakeProfile(profile: CameraShakeProfile, name: string)
 	-- magnitude ~= magnitude catches NaN, which passes every range check

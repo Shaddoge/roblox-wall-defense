@@ -81,6 +81,18 @@ Placeholder: `src/world/DuelCourt.model.json`, a Venue with `VenueId = "DuelCour
 
 `Court.new` errors with the missing name if the contract is broken. The placeholder is not parked in `ServerStorage` yet, so it stands in the world until the Test Match harness (step 6) takes it. The ball still launches toward the near wall; step 6 sets launch direction.
 
+## Wall Defense Breakthrough Court
+
+Placeholder: `src/world/BreakthroughCourt.model.json`, a Venue with `VenueId = "BreakthroughCourt"`, read by `Court.new(model)`. It is the Duel Court (same `Floor`, `LeftWall`, `RightWall`, `FarWall`, `NearWall`, `BallSpawn`, `Midline` and `Territories`) moved to Z 1500, plus a `Panels` folder in each Territory:
+
+| Child | Type | Contract |
+| --- | --- | --- |
+| `Territories.<Id>.Panels` | Folder | Optional. Holds only BaseParts, one per Panel, axis-aligned with `Floor`. Their X ranges must touch and together cover the Court's width (the ball's center can reach every X), or `Court.new` errors. The Panel number is their order from the smallest X in Court space, whatever their names. Without the folder the end wall part is the Territory's one Panel. |
+
+The Panel parts are the solid, visible wall: each breaks on its own (collider off at once, then it sinks and hides) and each can be lowered by hits. `FarWall` and `NearWall` still give the end line (the ball's Miss line is their inner face, which the Panels' inner faces must match), so the placeholder keeps them invisible and non-colliding. Set `ModelStreamingMode` to Atomic, as for the other Courts.
+
+**Drawn by the client, for both Territory Courts** (Duel and Breakthrough; see `CourtFeedback`): one Danger Zone strip behind each end, across the whole width (it lights up once any Panel of that end is broken), and an outline of each Territory's `Area` on the floor. Neither is part of the model. They take their color from the Territory's first Panel part, else its `<Wall>Wall` part, so recoloring a Wall recolors its strip and outline (the placeholders use blue for Far and red for Near). `Area` must be axis-aligned with `Floor`, since its `Size` X and Z are read as the outline's extent.
+
 ## Replacing a placeholder with a Blender model
 
 1. **Model in Blender** at a consistent scale. A Roblox character is about 5 studs tall; import a character-sized reference once, note the scale the importer needs, and keep it for every prop. Keep each part that moves or that code names (Base, Disc, Pointer) as its own object, so it becomes its own MeshPart. Put each object's origin where it should pivot; the Disc's origin must be its center. Apply rotation and scale (Ctrl+A) before exporting.

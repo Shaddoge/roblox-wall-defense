@@ -42,6 +42,15 @@ export type Area = {
 type Territory = {
 	Area: Area,
 	Spawn: BasePart,
+	-- The parts of a Panels folder from the smallest X; nil when the Territory
+	-- has none and its end wall part is the one Panel
+	PanelParts: { BasePart }?,
+}
+
+-- A Panel part's size and place before it was first lowered
+type PanelBase = {
+	Size: Vector3,
+	CFrame: CFrame,
 }
 
 export type CourtOptions = {
@@ -54,6 +63,8 @@ export type CourtOptions = {
 local TERRITORY_IDS: { TerritoryId } = { "Near", "Far" }
 -- Rounding room when checking that one part lies inside another
 local CONTAINMENT_SLACK_STUDS = 0.01
+-- A broken Panel sinks to this height before it is hidden; a part cannot have zero size
+local MIN_PANEL_HEIGHT_STUDS = 0.05
 
 --[[
 	Missed: the ball had already missed at the strike's moment and waits to
@@ -64,11 +75,13 @@ local CONTAINMENT_SLACK_STUDS = 0.01
 ]]
 export type StrikeResult = "Struck" | "OutOfRange" | "Missed" | "Stale" | "NotLaunched" | "NoHistory" | "InvalidAim"
 
--- A Wall hit that can still be canceled by a strike clicked before it
+-- A Wall hit (or Goal Area entry) that can still be canceled by a strike clicked before it
 type PendingHit = {
 	-- On the Court's simulation clock
 	Clock: number,
 	TerritoryId: TerritoryId,
+	-- Which Panel of that end, counting from 1 at the smallest X
+	Panel: number,
 	-- Whoever struck the ball last when it hit, if anyone
 	Striker: Player?,
 }
@@ -103,21 +116,21 @@ export type Court = typeof(setmetatable(
 		BallEvent: Signal.Signal<BallSimulation.Event>,
 		-- Where the ball came to rest because the Court was stopped (see Stop)
 		BallStopped: Signal.Signal<Vector2>,
-		-- A Wall hit that no strike can cancel any more: the Territory hit and
-		-- the last striker, who is the Wall's owner for a self-hit
-		WallHitCommitted: Signal.Signal<TerritoryId, Player?>,
-		-- A Wall has been broken: the end now has no Wall and its Goal Area is open
-		WallBroken: Signal.Signal<TerritoryId>,
+		-- A Wall hit that no strike can cancel any more: the Territory and Panel
+		-- hit and the last striker, who is the Wall's owner for a self-hit
+		WallHitCommitted: Signal.Signal<TerritoryId, number, Player?>,
+		-- A Panel has been broken: that place in the end now has no Wall and its
+		-- Goal Area is open. The Territory and the Panel
+		WallBroken: Signal.Signal<TerritoryId, number>,
 		-- The ball reached a Goal Area and no strike can save it any more: the
-		-- Territory and the last striker
-		GoalCommitted: Signal.Signal<TerritoryId, Player?>,
+		-- Territory and the broken Panel it came through, and the last striker
+		GoalCommitted: Signal.Signal<TerritoryId, number, Player?>,
 		_Bounds: BallSimulation.Bounds,
-		-- Hidden when its Wall breaks
-		_EndWalls: { [TerritoryId]: BasePart },
-		-- Each end Wall's size and place before it was first lowered
-		_WallBase: { [TerritoryId]: { Size: Vector3, CFrame: CFrame }? },
+		-- Each end's Panel parts from the smallest X, matching the Panels in _Bounds
+		_PanelParts: { [TerritoryId]: { BasePart } },
+		_PanelBase: { [BasePart]: PanelBase? },
 		-- The lowering still running, if any
-		_WallTweens: { [TerritoryId]: Tween? },
+		_PanelTweens: { [BasePart]: Tween? },
 		-- A ball that reached an open Goal Area, until the save window passes
 		_PendingGoal: PendingHit?,
 		_Frame: CFrame,
@@ -173,6 +186,30 @@ local function isInside(inner: Area, outer: Area): boolean
 		and inner.NearZ <= outer.NearZ + slack
 end
 
+-- The parts of the Territory's Panels folder from the smallest X; nil if it has none
+local function readPanelParts(model: Model, territoryFolder: Instance, frame: CFrame, id: TerritoryId): { BasePart }?
+	local folder = territoryFolder:FindFirstChild("Panels")
+	if folder == nil then
+		return nil
+	end
+
+	local parts: { BasePart } = {}
+	for _, child in folder:GetChildren() do
+		if not child:IsA("BasePart") then
+			error(`Court "{model.Name}" Territory {id} Panels may hold only BaseParts, found {child.Name}`)
+		end
+		table.insert(parts, child)
+	end
+	if #parts == 0 then
+		error(`Court "{model.Name}" Territory {id} Panels needs at least one BasePart`)
+	end
+
+	table.sort(parts, function(a: BasePart, b: BasePart)
+		return frame:PointToObjectSpace(a.Position).X < frame:PointToObjectSpace(b.Position).X
+	end)
+	return parts
+end
+
 -- Nil if the model has no Territories folder (a Solo Court)
 local function readTerritories(model: Model, frame: CFrame, courtArea: Area): { [TerritoryId]: Territory? }?
 	local folder = model:FindFirstChild("Territories")
@@ -209,9 +246,19 @@ local function readTerritories(model: Model, frame: CFrame, courtArea: Area): { 
 			error(`Court "{model.Name}" Territory {id} Spawn must lie inside its Area`)
 		end
 
-		territories[id] = { Area = area, Spawn = spawn }
+		territories[id] = {
+			Area = area,
+			Spawn = spawn,
+			PanelParts = readPanelParts(model, territoryFolder, frame, id :: TerritoryId),
+		}
 	end
 	return territories
+end
+
+-- Court-space X range of a part, assuming it is axis-aligned with the Floor
+local function getPanelPlacement(part: BasePart, frame: CFrame): (number, number)
+	local centerX = frame:PointToObjectSpace(part.Position).X
+	return centerX - part.Size.X / 2, centerX + part.Size.X / 2
 end
 
 --[[
@@ -223,7 +270,11 @@ end
 
 	A Territories folder, if present, holds a child per TerritoryId, each with
 	an Area part (its extent, axis-aligned with the Floor, inside the walls) and
-	a Spawn part (inside the Area, whose rotation is the facing).
+	a Spawn part (inside the Area, whose rotation is the facing). It may also
+	hold a Panels folder of BaseParts, axis-aligned with the Floor, that are
+	that end's Panels: they must touch and together span the Court's width, and
+	the Panel number is their order from the smallest X. Without one, the end
+	wall part is the Territory's one Panel.
 ]]
 function Module.new(model: Model, options: CourtOptions?): Court
 	local floor = getPart(model, "Floor")
@@ -243,13 +294,14 @@ function Module.new(model: Model, options: CourtOptions?): Court
 		MaxX = localPosition(rightWall).X - rightWall.Size.X / 2,
 		FarZ = localPosition(farWall).Z + farWall.Size.Z / 2,
 		NearZ = localPosition(nearWall).Z - nearWall.Size.Z / 2,
-		FarBehavior = "Reflect",
-		NearBehavior = "Miss",
+		FarBackZ = localPosition(farWall).Z - farWall.Size.Z / 2,
+		NearBackZ = localPosition(nearWall).Z + nearWall.Size.Z / 2,
+		-- Replaced below, once the Territories say what each end does
+		FarPanels = {},
+		NearPanels = {},
 	}
 
 	local config = WallDefenseConfig.Ball
-	BallSimulation.validateBounds(bounds, config.Radius)
-
 	local spawn = localPosition(ballSpawn)
 	local launchPosition = Vector2.new(spawn.X, spawn.Z)
 	local isInsideX = launchPosition.X >= bounds.MinX + config.Radius
@@ -262,10 +314,31 @@ function Module.new(model: Model, options: CourtOptions?): Court
 
 	local territories = readTerritories(model, frame, bounds)
 	local endBehavior: BallSimulation.EndWallBehavior = if territories then "Wall" else "Reflect"
-	bounds.FarBehavior = if options and options.FarBehavior then options.FarBehavior else endBehavior
-	bounds.NearBehavior = if options and options.NearBehavior
+	local farBehavior = if options and options.FarBehavior then options.FarBehavior else endBehavior
+	local nearBehavior = if options and options.NearBehavior
 		then options.NearBehavior
 		else if territories then "Wall" else "Miss"
+
+	-- An end wall is one Panel across the Court unless its Territory has a Panels folder
+	local panelParts: { [TerritoryId]: { BasePart } } = { Far = { farWall }, Near = { nearWall } }
+	local function buildPanels(id: TerritoryId, behavior: BallSimulation.EndWallBehavior): { BallSimulation.Panel }
+		local territory = if territories then territories[id] else nil
+		local parts = if territory then territory.PanelParts else nil
+		if parts == nil then
+			return BallSimulation.fullWidthPanels(bounds.MinX, bounds.MaxX, behavior)
+		end
+
+		panelParts[id] = parts
+		local panels: { BallSimulation.Panel } = {}
+		for _, part in parts do
+			local minX, maxX = getPanelPlacement(part, frame)
+			table.insert(panels, { MinX = minX, MaxX = maxX, Behavior = behavior })
+		end
+		return panels
+	end
+	bounds.FarPanels = buildPanels("Far", farBehavior)
+	bounds.NearPanels = buildPanels("Near", nearBehavior)
+	BallSimulation.validateBounds(bounds, config.Radius)
 
 	local trove = Trove.new()
 
@@ -275,13 +348,13 @@ function Module.new(model: Model, options: CourtOptions?): Court
 		BallStruck = trove:Add(Signal.new() :: Signal.Signal<Vector2, Vector2>),
 		BallEvent = trove:Add(Signal.new() :: Signal.Signal<BallSimulation.Event>),
 		BallStopped = trove:Add(Signal.new() :: Signal.Signal<Vector2>),
-		WallHitCommitted = trove:Add(Signal.new() :: Signal.Signal<TerritoryId, Player?>),
-		WallBroken = trove:Add(Signal.new() :: Signal.Signal<TerritoryId>),
-		GoalCommitted = trove:Add(Signal.new() :: Signal.Signal<TerritoryId, Player?>),
+		WallHitCommitted = trove:Add(Signal.new() :: Signal.Signal<TerritoryId, number, Player?>),
+		WallBroken = trove:Add(Signal.new() :: Signal.Signal<TerritoryId, number>),
+		GoalCommitted = trove:Add(Signal.new() :: Signal.Signal<TerritoryId, number, Player?>),
 		_Bounds = bounds,
-		_EndWalls = { Far = farWall, Near = nearWall },
-		_WallBase = {},
-		_WallTweens = {},
+		_PanelParts = panelParts,
+		_PanelBase = {},
+		_PanelTweens = {},
 		_PendingGoal = nil,
 		_Frame = frame,
 		_FloorTop = floor.Size.Y / 2,
@@ -350,6 +423,14 @@ function Module.GetTerritoryOf(self: Court, player: Player): TerritoryId?
 	return self._Owners[player]
 end
 
+-- How many Panels the Territory's end wall has, 0 for a Territory the Court lacks
+function Module.GetPanelCount(self: Court, id: TerritoryId): number
+	if self._Territories[id] == nil then
+		return 0
+	end
+	return #self._PanelParts[id]
+end
+
 --[[
 	How the Player's strikes are limited, or nil for none: in a Court with
 	exactly two Territories (a 1v1, including the last two Players of a Match
@@ -396,7 +477,7 @@ function Module.GetBallSnapshot(self: Court): BallSnapshot
 	return {
 		Frame = self._Frame,
 		FloorTop = self._FloorTop,
-		Bounds = table.clone(self._Bounds),
+		Bounds = BallSimulation.copyBounds(self._Bounds),
 		Position = self._Ball.Position,
 		Velocity = self._Ball.Velocity,
 	}
@@ -574,7 +655,7 @@ function Module.TryStrike(
 		self:_HoldWallHit(strikeClock + event.Time, event)
 		if event.Kind == "Miss" then
 			missEvent = event
-			self:_OnMiss(strikeClock + event.Time, strikeClock + event.Time, event.Wall)
+			self:_OnMiss(strikeClock + event.Time, strikeClock + event.Time, event)
 		end
 	end
 
@@ -625,75 +706,65 @@ function Module.Stop(self: Court)
 end
 
 --[[
-	Breaks the Territory's Wall: the end stops reflecting and its Goal Area is
-	open, so a ball that reaches it is a Miss, held for Strike.GoalSaveSeconds
-	before GoalCommitted. The Wall part is hidden (the model belongs to the
-	caller, who restores it by using a fresh copy). Does nothing for a Territory
-	the Court does not have or whose Wall is already broken.
+	Breaks a Panel of the Territory's end wall (counting from 1 at the smallest
+	X): that place in the end stops reflecting and its Goal Area is open, so a
+	ball that reaches it is a Miss, held for Strike.GoalSaveSeconds before
+	GoalCommitted, while the other Panels keep reflecting. The Panel part stops
+	colliding at once, sinks to the ground over ClassicDefense.WallLowerSeconds,
+	then is hidden (the model belongs to the caller, who restores it by using a
+	fresh copy). Does nothing for a Territory or Panel the Court does not have
+	or a Panel that is already broken.
 ]]
-function Module.BreakWall(self: Court, id: TerritoryId)
-	if self._IsDestroyed or self._Territories[id] == nil then
+function Module.BreakPanel(self: Court, id: TerritoryId, panel: number)
+	local part = self._PanelParts[id][panel]
+	if self._IsDestroyed or self._Territories[id] == nil or part == nil then
 		return
 	end
 
-	local bounds = self._Bounds
-	local isFar = id == "Far"
-	if (if isFar then bounds.FarBehavior else bounds.NearBehavior) == "Miss" then
+	local panels: { BallSimulation.Panel } = if id == "Far" then self._Bounds.FarPanels else self._Bounds.NearPanels
+	if panels[panel].Behavior == "Miss" then
 		return
 	end
-	if isFar then
-		bounds.FarBehavior = "Miss"
-	else
-		bounds.NearBehavior = "Miss"
-	end
+	BallSimulation.setPanelBehavior(self._Bounds, id, panel, "Miss")
 
-	local lowering = self._WallTweens[id]
-	if lowering ~= nil then
-		lowering:Cancel()
-		self._WallTweens[id] = nil
-	end
+	-- Off at once, so nobody is blocked by a Panel that is sinking
+	part.CanCollide = false
+	self.WallBroken:Fire(id, panel)
 
-	local wall = self._EndWalls[id]
-	wall.Transparency = 1
-	wall.CanCollide = false
-	self.WallBroken:Fire(id)
+	local base = self:_GetPanelBase(part)
+	local tween = self:_PlayPanelTween(
+		part,
+		TweenInfo.new(WallDefenseConfig.ClassicDefense.WallLowerSeconds, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+		self:_GetLoweredGoal(base, MIN_PANEL_HEIGHT_STUDS)
+	)
+	tween.Completed:Connect(function(state: Enum.PlaybackState)
+		if state == Enum.PlaybackState.Completed then
+			part.Transparency = 1
+		end
+	end)
 end
 
 --[[
-	Lowers the Territory's Wall to a share of its original height over
-	`seconds`, keeping its bottom in place, so a Wall that has taken hits looks
-	lower. The ball's rule does not read the part, so only the look and the
-	avatars' collision change. The share is measured from the model's own
-	height, so repeated calls never compound. Does nothing for a Territory the
-	Court does not have or whose Wall is broken.
+	Lowers a Panel to a share of its original height over `seconds`, keeping
+	its bottom in place, so a Panel that has taken hits looks lower. The ball's
+	rule does not read the part, so only the look and the avatars' collision
+	change. The share is measured from the model's own height, so repeated
+	calls never compound. Does nothing for a Territory or Panel the Court does
+	not have or a Panel that is broken.
 ]]
-function Module.SetWallHeight(self: Court, id: TerritoryId, fraction: number, seconds: number)
-	local wall = self._EndWalls[id]
-	if self._IsDestroyed or self._Territories[id] == nil or not wall.CanCollide then
+function Module.SetPanelHeight(self: Court, id: TerritoryId, panel: number, fraction: number, seconds: number)
+	local part = self._PanelParts[id][panel]
+	if self._IsDestroyed or self._Territories[id] == nil or part == nil or not part.CanCollide then
 		return
 	end
 
-	local base = self._WallBase[id]
-	if base == nil then
-		base = { Size = wall.Size, CFrame = wall.CFrame }
-		self._WallBase[id] = base
-	end
-
+	local base = self:_GetPanelBase(part)
 	local height = base.Size.Y * math.clamp(fraction, 0, 1)
-	local goal = {
-		Size = Vector3.new(base.Size.X, height, base.Size.Z),
-		-- The bottom stays put, so the center drops by half the lost height
-		CFrame = base.CFrame * CFrame.new(0, (height - base.Size.Y) / 2, 0),
-	}
-
-	local previous = self._WallTweens[id]
-	if previous ~= nil then
-		previous:Cancel()
-	end
-	local tween =
-		TweenService:Create(wall, TweenInfo.new(seconds, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), goal)
-	self._WallTweens[id] = tween
-	tween:Play()
+	self:_PlayPanelTween(
+		part,
+		TweenInfo.new(seconds, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+		self:_GetLoweredGoal(base, height)
+	)
 end
 
 --[[
@@ -706,10 +777,10 @@ function Module.Destroy(self: Court)
 	end
 
 	self._IsDestroyed = true
-	for _, tween in self._WallTweens do
+	for _, tween in self._PanelTweens do
 		tween:Cancel()
 	end
-	table.clear(self._WallTweens)
+	table.clear(self._PanelTweens)
 	table.clear(self._Owners)
 	self._PendingGoal = nil
 	table.clear(self._PendingHits)
@@ -746,6 +817,43 @@ function Module._Record(self: Court, clock: number, position: Vector2, velocity:
 	end
 end
 
+-- A part's size and place from before its first lowering, so a later share never compounds
+function Module._GetPanelBase(self: Court, part: BasePart): PanelBase
+	local base = self._PanelBase[part]
+	if base == nil then
+		base = { Size = part.Size, CFrame = part.CFrame }
+		self._PanelBase[part] = base
+	end
+	return base
+end
+
+-- Tween goal for a part of the given height with its bottom fixed
+function Module._GetLoweredGoal(_self: Court, base: PanelBase, height: number): { Size: Vector3, CFrame: CFrame }
+	return {
+		Size = Vector3.new(base.Size.X, height, base.Size.Z),
+		-- The bottom stays put, so the center drops by half the lost height
+		CFrame = base.CFrame * CFrame.new(0, (height - base.Size.Y) / 2, 0),
+	}
+end
+
+-- Plays the tween on the part, replacing a lowering still running on it
+function Module._PlayPanelTween(
+	self: Court,
+	part: BasePart,
+	info: TweenInfo,
+	goal: { Size: Vector3, CFrame: CFrame }
+): Tween
+	local previous = self._PanelTweens[part]
+	if previous ~= nil then
+		previous:Cancel()
+	end
+
+	local tween = TweenService:Create(part, info, goal)
+	self._PanelTweens[part] = tween
+	tween:Play()
+	return tween
+end
+
 -- Holds a Wall hit back until no strike can reach before it (see _CommitHits)
 function Module._HoldWallHit(self: Court, clock: number, event: BallSimulation.Event)
 	if event.Kind ~= "WallHit" then
@@ -753,8 +861,12 @@ function Module._HoldWallHit(self: Court, clock: number, event: BallSimulation.E
 	end
 
 	local wall = event.Wall
-	if wall == "Far" or wall == "Near" then
-		table.insert(self._PendingHits, { Clock = clock, TerritoryId = wall, Striker = self._LastStriker })
+	local panel = event.Panel
+	if (wall == "Far" or wall == "Near") and panel ~= nil then
+		table.insert(
+			self._PendingHits,
+			{ Clock = clock, TerritoryId = wall, Panel = panel, Striker = self._LastStriker }
+		)
 	end
 end
 
@@ -769,14 +881,14 @@ function Module._CommitHits(self: Court)
 	-- A WallHitCommitted listener may destroy the Court
 	while #pendingHits > 0 and pendingHits[1].Clock + delay <= self._Clock and not self._IsDestroyed do
 		local hit = table.remove(pendingHits, 1) :: PendingHit
-		self.WallHitCommitted:Fire(hit.TerritoryId, hit.Striker)
+		self.WallHitCommitted:Fire(hit.TerritoryId, hit.Panel, hit.Striker)
 	end
 
 	local goal = self._PendingGoal
 	local saveSeconds = WallDefenseConfig.Strike.GoalSaveSeconds
 	if goal ~= nil and goal.Clock + saveSeconds <= self._Clock and not self._IsDestroyed then
 		self._PendingGoal = nil
-		self.GoalCommitted:Fire(goal.TerritoryId, goal.Striker)
+		self.GoalCommitted:Fire(goal.TerritoryId, goal.Panel, goal.Striker)
 	end
 end
 
@@ -786,10 +898,12 @@ end
 	it can only happen once the Wall is gone. Anywhere else the ball relaunches
 	after a delay from relaunchFrom.
 ]]
-function Module._OnMiss(self: Court, missClock: number, relaunchFrom: number, wall: BallSimulation.Wall)
+function Module._OnMiss(self: Court, missClock: number, relaunchFrom: number, event: BallSimulation.Event)
 	self._MissClock = missClock
-	if (wall == "Far" or wall == "Near") and self._Territories[wall] ~= nil then
-		self._PendingGoal = { Clock = missClock, TerritoryId = wall, Striker = self._LastStriker }
+	local wall = event.Wall
+	local panel = event.Panel
+	if (wall == "Far" or wall == "Near") and panel ~= nil and self._Territories[wall] ~= nil then
+		self._PendingGoal = { Clock = missClock, TerritoryId = wall, Panel = panel, Striker = self._LastStriker }
 	else
 		self._RelaunchAt = relaunchFrom + WallDefenseConfig.Ball.RelaunchDelaySeconds
 	end
@@ -860,7 +974,7 @@ function Module._Step(self: Court, stepSeconds: number)
 		self:_Record(self._Clock - stepSeconds + event.Time, event.Position, event.Velocity)
 		self:_HoldWallHit(self._Clock - stepSeconds + event.Time, event)
 		if event.Kind == "Miss" then
-			self:_OnMiss(self._Clock - stepSeconds + event.Time, self._Clock, event.Wall)
+			self:_OnMiss(self._Clock - stepSeconds + event.Time, self._Clock, event)
 		end
 		self.BallEvent:Fire(event)
 	end
