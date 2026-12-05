@@ -70,3 +70,7 @@ end
 for _, service in services do
 	service.start()
 end
+
+if game:GetService("RunService"):IsStudio() then
+	require(script.StrikeReproHarness).start()
+end

@@ -14,6 +14,7 @@
 export type Verdict = "Confirmed" | "Failed"
 
 export type PendingClaim = {
+	RequestId: number?,
 	Position: Vector2,
 	ReceivedAt: number,
 	Deadline: number,

@@ -18,6 +18,7 @@ local Signal = require(ReplicatedStorage.Packages.signal)
 
 local Cooldown = require(ReplicatedStorage.Shared.Cooldown)
 local PlayerAttributes = require(ReplicatedStorage.Shared.PlayerAttributes)
+local StrikeTrace = require(ReplicatedStorage.Shared.StrikeTrace)
 local WallDefenseConfig = require(ReplicatedStorage.Shared.WallDefenseConfig)
 local CourtAim = require(script.Parent.CourtAim)
 local DashButton = require(script.Parent.DashButton)
@@ -41,10 +42,12 @@ local Module = {
 	-- Fires with the world aim and the server time of the click when a strike
 	-- request is sent, so the swing and the ball can react at once. The server
 	-- still decides whether the strike happened.
-	StrikeSent = Signal.new() :: Signal.Signal<Vector3, number>,
+	StrikeSent = Signal.new() :: Signal.Signal<Vector3, number, number?>,
 }
 
 local player = Players.LocalPlayer
+local isStudio = RunService:IsStudio()
+local lastStrikeRequestId = 0
 local strikeCooldown = Cooldown.new(WallDefenseConfig.Strike.CooldownSeconds)
 local dashCooldown = Cooldown.new(WallDefenseConfig.Dash.CooldownSeconds)
 local touchStarts: { [InputObject]: TouchStart? } = {}
@@ -78,8 +81,14 @@ local function sendStrike(direction: Vector3?)
 	-- strike as of the moment the Player saw the ball there, from where they
 	-- stood (the server's copy of the Player trails by a third of a second)
 	local clickTime = workspace:GetServerTimeNow()
-	remote:FireServer(direction, clickTime, root.Position)
-	Module.StrikeSent:Fire(direction, clickTime)
+	if isStudio then
+		lastStrikeRequestId = StrikeTrace.nextRequestId(lastStrikeRequestId)
+		remote:FireServer(direction, clickTime, root.Position, lastStrikeRequestId)
+		Module.StrikeSent:Fire(direction, clickTime, lastStrikeRequestId)
+	else
+		remote:FireServer(direction, clickTime, root.Position)
+		Module.StrikeSent:Fire(direction, clickTime)
+	end
 end
 
 -- With shift lock the mouse is pinned to the middle of the screen and the

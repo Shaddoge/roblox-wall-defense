@@ -33,6 +33,13 @@ local WallDefenseConfig = require(ReplicatedStorage.Shared.WallDefenseConfig)
 local Module = {}
 Module.__index = Module
 
+local lastTraceEpoch = 0
+
+local function nextTraceEpoch(): number
+	lastTraceEpoch += 1
+	return lastTraceEpoch
+end
+
 -- The Layout's id for the Territory: "Territory1", "Territory2", ...
 export type TerritoryId = string
 
@@ -89,6 +96,7 @@ export type StrikeResult =
 	| "Stale"
 	| "NotLaunched"
 	| "NoHistory"
+	| "ClockDiscontinuity"
 	| "InvalidAim"
 	| "Eliminated"
 
@@ -115,6 +123,7 @@ type Course = {
 
 -- Everything a client needs to draw the ball, copied so it cannot change the Court
 export type BallSnapshot = {
+	StateTime: number,
 	Frame: CFrame,
 	FloorTop: number,
 	Polygon: BallSimulation.Polygon,
@@ -128,12 +137,13 @@ export type Court = typeof(setmetatable(
 	{} :: {
 		Model: Model,
 		-- Position and velocity, in Court space, of each launch
-		BallLaunched: Signal.Signal<Vector2, Vector2>,
+		BallLaunched: Signal.Signal<Vector2, Vector2, StrikeTrace.StateStamp?, number>,
 		-- Position and new velocity, in Court space, of each accepted strike
-		BallStruck: Signal.Signal<Vector2, Vector2>,
-		BallEvent: Signal.Signal<BallSimulation.Event>,
+		BallStruck: Signal.Signal<Vector2, Vector2, StrikeTrace.StateStamp?, StrikeTrace.Origin?, number>,
+		BallEvent: Signal.Signal<BallSimulation.Event, StrikeTrace.StateStamp?, number>,
 		-- Where the ball came to rest because the Court was stopped (see Stop)
-		BallStopped: Signal.Signal<Vector2>,
+		BallStopped: Signal.Signal<Vector2, StrikeTrace.StateStamp?, number>,
+		ClockReset: Signal.Signal<>,
 		-- A Wall hit that no strike can cancel any more: the Territory and Panel
 		-- hit and the last striker, who is the Wall's owner for a self-hit
 		WallHitCommitted: Signal.Signal<TerritoryId, number, Player?>,
@@ -169,9 +179,16 @@ export type Court = typeof(setmetatable(
 		_History: { Course },
 		_Random: Random,
 		_Clock: number,
+		-- The Ball can still be on the previous tick inside a WallHitCommitted listener.
+		_BallClock: number,
+		-- Server time corresponding to Court clock zero on the current continuous timeline.
+		_ClockOrigin: number,
+		_LastClockResetAt: number?,
 		_Accumulator: number,
 		-- Real time the simulation skipped because a frame was too long to catch up
 		_DroppedSeconds: number,
+		_TraceEpoch: number,
+		_TraceGeometryVersion: number,
 		-- Oldest first
 		_PendingHits: { PendingHit },
 		_LastStriker: Player?,
@@ -267,10 +284,13 @@ local function newCourt(model: Model, geometry: Geometry): Court
 
 	return setmetatable({
 		Model = model,
-		BallLaunched = trove:Add(Signal.new() :: Signal.Signal<Vector2, Vector2>),
-		BallStruck = trove:Add(Signal.new() :: Signal.Signal<Vector2, Vector2>),
-		BallEvent = trove:Add(Signal.new() :: Signal.Signal<BallSimulation.Event>),
-		BallStopped = trove:Add(Signal.new() :: Signal.Signal<Vector2>),
+		BallLaunched = trove:Add(Signal.new() :: Signal.Signal<Vector2, Vector2, StrikeTrace.StateStamp?, number>),
+		BallStruck = trove:Add(
+			Signal.new() :: Signal.Signal<Vector2, Vector2, StrikeTrace.StateStamp?, StrikeTrace.Origin?, number>
+		),
+		BallEvent = trove:Add(Signal.new() :: Signal.Signal<BallSimulation.Event, StrikeTrace.StateStamp?, number>),
+		BallStopped = trove:Add(Signal.new() :: Signal.Signal<Vector2, StrikeTrace.StateStamp?, number>),
+		ClockReset = trove:Add(Signal.new() :: Signal.Signal<>),
 		WallHitCommitted = trove:Add(Signal.new() :: Signal.Signal<TerritoryId, number, Player?>),
 		WallBroken = trove:Add(Signal.new() :: Signal.Signal<number, number>),
 		TerritoryClosed = trove:Add(Signal.new() :: Signal.Signal<TerritoryId>),
@@ -294,8 +314,13 @@ local function newCourt(model: Model, geometry: Geometry): Court
 		_History = {},
 		_Random = Random.new(),
 		_Clock = 0,
+		_BallClock = 0,
+		_ClockOrigin = workspace:GetServerTimeNow(),
+		_LastClockResetAt = nil,
 		_Accumulator = 0,
 		_DroppedSeconds = 0,
+		_TraceEpoch = nextTraceEpoch(),
+		_TraceGeometryVersion = 0,
 		_PendingHits = {},
 		_LastStriker = nil,
 		_LastStrikeClock = nil,
@@ -528,6 +553,26 @@ function Module.IsDestroyed(self: Court): boolean
 	return self._IsDestroyed
 end
 
+function Module.GetTraceStamp(self: Court, stateClock: number?): StrikeTrace.StateStamp?
+	if not StrikeTrace.isEnabled() then
+		return nil
+	end
+	local referenceClock = self._Clock + self._Accumulator
+	return {
+		Epoch = self._TraceEpoch,
+		GeometryVersion = self._TraceGeometryVersion,
+		StateClock = stateClock or self._BallClock,
+		ReferenceClock = referenceClock,
+		ReferenceServerTime = self._ClockOrigin + referenceClock,
+		DroppedSeconds = self._DroppedSeconds,
+	}
+end
+
+-- Used for explicit state changes outside the current ball's timeline.
+function Module._ResetTraceEpoch(self: Court)
+	self._TraceEpoch = nextTraceEpoch()
+end
+
 function Module.GetBallSnapshot(self: Court): BallSnapshot
 	local territories: { CourtBallMessage.Territory } = {}
 	for _, territory in self._Territories do
@@ -540,6 +585,7 @@ function Module.GetBallSnapshot(self: Court): BallSnapshot
 	end
 
 	return {
+		StateTime = self._ClockOrigin + self._BallClock,
 		Frame = self._Frame,
 		FloorTop = self._FloorTop,
 		Polygon = BallSimulation.copyPolygon(self._Polygon),
@@ -631,7 +677,9 @@ function Module.TryStrike(
 	playerPosition: Vector2,
 	aim: Vector2,
 	rewindSeconds: number,
-	trace: StrikeTrace.CourtTrace?
+	trace: StrikeTrace.CourtTrace?,
+	origin: StrikeTrace.Origin?,
+	clickTime: number?
 ): StrikeResult
 	if trace ~= nil then
 		trace.RequestedRewind = rewindSeconds
@@ -647,11 +695,28 @@ function Module.TryStrike(
 	if self:IsEliminated(striker) then
 		return "Eliminated"
 	end
+	-- Test the original click before clamping its age. An old click must not
+	-- become eligible again just because the rewind window has moved on.
+	local now = workspace:GetServerTimeNow()
+	if self._LastClockResetAt and (clickTime or now - rewindSeconds) < self._LastClockResetAt then
+		return "ClockDiscontinuity"
+	end
+	-- A remote can also run before the Heartbeat that observes a stall.
+	if
+		self._Connection
+		and (now - self._ClockOrigin) - self._Clock > WallDefenseConfig.Simulation.MaxCatchUpSeconds
+	then
+		return "ClockDiscontinuity"
+	end
 
 	-- Written as not (>=) so a NaN counts as no rewind
 	local rewind = if rewindSeconds >= 0 then math.min(rewindSeconds, WallDefenseConfig.Strike.MaxRewindSeconds) else 0
 	-- The ball was last simulated at the Clock, up to a step before real time
 	local sampleClock = math.min(self._Clock, self._Clock + self._Accumulator - rewind)
+	if trace ~= nil then
+		trace.UsedRewind = rewind
+		trace.SampleClock = sampleClock
+	end
 
 	local missClock = self._MissClock
 	if missClock ~= nil then
@@ -671,11 +736,9 @@ function Module.TryStrike(
 	-- lost to rounding or a few milliseconds of clock error
 	local threshold = WallDefenseConfig.Strike.Radius + WallDefenseConfig.Strike.ServerToleranceStuds
 	if trace ~= nil then
-		trace.UsedRewind = rewind
-		trace.SampleClock = sampleClock
-		trace.StrikeClock = strikeClock
 		trace.Threshold = threshold
 		if ball ~= nil then
+			trace.StrikeClock = strikeClock
 			trace.SampledPosition = ball.Position
 			trace.SampledVelocity = ball.Velocity
 			trace.Distance = (ball.Position - playerPosition).Magnitude
@@ -733,11 +796,19 @@ function Module.TryStrike(
 	end
 
 	self._Ball = ball
+	self._BallClock = self._Clock
 	-- Bounces inside the window are already in the ball's state, so clients
 	-- are sent only where the ball is now
-	self.BallStruck:Fire(ball.Position, ball.Velocity)
+	self.BallStruck:Fire(
+		ball.Position,
+		ball.Velocity,
+		self:GetTraceStamp(),
+		origin,
+		self._ClockOrigin + self._BallClock
+	)
 	if missEvent ~= nil and not self._IsDestroyed then
-		self.BallEvent:Fire(missEvent)
+		local contactClock = strikeClock + missEvent.Time
+		self.BallEvent:Fire(missEvent, self:GetTraceStamp(contactClock), self._ClockOrigin + contactClock)
 	end
 	return "Struck"
 end
@@ -753,8 +824,9 @@ function Module.Start(self: Court, launchToward: TerritoryId?)
 		return
 	end
 
-	self._Connection = self._Trove:Connect(RunService.Heartbeat, function(dt: number)
-		self:_OnHeartbeat(dt)
+	self._ClockOrigin = workspace:GetServerTimeNow()
+	self._Connection = self._Trove:Connect(RunService.Heartbeat, function()
+		self:_OnHeartbeat(workspace:GetServerTimeNow())
 	end)
 	self:_Launch(launchToward)
 end
@@ -771,13 +843,15 @@ function Module.Stop(self: Court)
 
 	local position = self._Ball.Position
 	self._Ball = { Position = position, Velocity = Vector2.zero }
+	self._BallClock = self._Clock
 	self._MissClock = nil
 	self._RelaunchAt = nil
 	self._RelaunchToward = nil
 	table.clear(self._PendingHits)
 	self._PendingGoal = nil
 	self:_Record(self._Clock, position, Vector2.zero)
-	self.BallStopped:Fire(position)
+	self:_ResetTraceEpoch()
+	self.BallStopped:Fire(position, self:GetTraceStamp(), self._ClockOrigin + self._BallClock)
 end
 
 --[[
@@ -820,6 +894,7 @@ function Module.BreakPanel(self: Court, id: TerritoryId, panel: number)
 		return
 	end
 	BallSimulation.setPanelBehavior(self._Polygon, territory.Side, panel, "Miss")
+	self._TraceGeometryVersion += 1
 
 	for _, part in parts do
 		-- Taken first, since the base remembers whether the part collided
@@ -863,6 +938,7 @@ function Module.CloseTerritory(self: Court, id: TerritoryId)
 	end
 
 	territory.IsClosed = true
+	self._TraceGeometryVersion += 1
 	local pendingHits = self._PendingHits
 	for index = #pendingHits, 1, -1 do
 		if pendingHits[index].TerritoryId == id then
@@ -943,6 +1019,7 @@ function Module._Launch(self: Court, launchToward: TerritoryId?)
 	local direction = outward + Vector2.new(-outward.Y, outward.X) * sideways
 
 	self._Ball = BallSimulation.new(self._LaunchPosition, direction, config.Speed)
+	self._BallClock = self._Clock
 	self._MissClock = nil
 	self._RelaunchAt = nil
 	self._RelaunchToward = nil
@@ -951,7 +1028,13 @@ function Module._Launch(self: Court, launchToward: TerritoryId?)
 	self._LastStriker = nil
 	self._LastStrikeClock = nil
 	self:_Record(self._Clock, self._Ball.Position, self._Ball.Velocity)
-	self.BallLaunched:Fire(self._Ball.Position, self._Ball.Velocity)
+	self:_ResetTraceEpoch()
+	self.BallLaunched:Fire(
+		self._Ball.Position,
+		self._Ball.Velocity,
+		self:GetTraceStamp(),
+		self._ClockOrigin + self._BallClock
+	)
 end
 
 -- Notes a change of the ball's course for rewinding, and forgets what no rewind can reach
@@ -1109,15 +1192,40 @@ function Module._GetBallAt(self: Court, clock: number): (BallSimulation.State?, 
 	return state, atClock
 end
 
-function Module._OnHeartbeat(self: Court, dt: number)
+function Module._OnHeartbeat(self: Court, serverTime: number)
 	local stepSeconds = WallDefenseConfig.Simulation.StepSeconds
 	local maxCatchUp = WallDefenseConfig.Simulation.MaxCatchUpSeconds
-	self._DroppedSeconds += math.max(self._Accumulator + dt - maxCatchUp, 0)
-	self._Accumulator = math.min(self._Accumulator + dt, maxCatchUp)
+	-- The horizon measured from the last completed tick already includes the
+	-- previous fraction of a step. This also excludes time spent waiting to Start.
+	local elapsed = (serverTime - self._ClockOrigin) - self._Clock
+	local dropped = elapsed - maxCatchUp
+	self._Accumulator = math.clamp(elapsed, 0, maxCatchUp)
 
 	while self._Accumulator >= stepSeconds and not self._IsDestroyed do
 		self._Accumulator -= stepSeconds
 		self:_Step(stepSeconds)
+	end
+	if dropped > 0 and not self._IsDestroyed then
+		-- Contacts from the retained steps have already left on the old mapping.
+		-- The baseline starts a new mapping at the end of the skipped interval.
+		self._ClockOrigin = serverTime - (self._Clock + self._Accumulator)
+		self._LastClockResetAt = serverTime
+		self._DroppedSeconds += dropped
+		table.clear(self._History)
+		self:_Record(self._Clock, self._Ball.Position, self._Ball.Velocity)
+		if StrikeTrace.isEnabled() then
+			StrikeTrace.log(
+				"S",
+				"clockReset",
+				"court",
+				self.Model.Name,
+				"droppedSeconds",
+				dropped,
+				"stateTime",
+				self._ClockOrigin + self._BallClock
+			)
+		end
+		self.ClockReset:Fire()
 	end
 end
 
@@ -1128,6 +1236,7 @@ function Module._Step(self: Court, stepSeconds: number)
 		return
 	end
 
+	self._BallClock = self._Clock
 	local relaunchAt = self._RelaunchAt
 	if relaunchAt ~= nil then
 		if self._Clock >= relaunchAt then
@@ -1142,12 +1251,13 @@ function Module._Step(self: Court, stepSeconds: number)
 		if self._IsDestroyed then
 			return
 		end
-		self:_Record(self._Clock - stepSeconds + event.Time, event.Position, event.Velocity)
-		self:_HoldWallHit(self._Clock - stepSeconds + event.Time, event)
+		local eventClock = self._Clock - stepSeconds + event.Time
+		self:_Record(eventClock, event.Position, event.Velocity)
+		self:_HoldWallHit(eventClock, event)
 		if event.Kind == "Miss" then
-			self:_OnMiss(self._Clock - stepSeconds + event.Time, self._Clock, event)
+			self:_OnMiss(eventClock, self._Clock, event)
 		end
-		self.BallEvent:Fire(event)
+		self.BallEvent:Fire(event, self:GetTraceStamp(eventClock), self._ClockOrigin + eventClock)
 	end
 end
 

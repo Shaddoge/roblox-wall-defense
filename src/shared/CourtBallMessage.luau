@@ -4,13 +4,14 @@
 	What the server sends a client so it can draw a Court's ball (see
 	CourtBallService). A Sync gives the Court's geometry and the ball's current
 	state, and every later message is one change of the ball's course. Positions
-	and velocities are in Court space, as BallSimulation uses. Time is
-	workspace:GetServerTimeNow() when the server sent the message, so the client
-	can move the ball forward by the time the message spent in flight.
+	and velocities are in Court space, as BallSimulation uses. StateTime is
+	the server time represented by the Ball state. SentTime is sampled for
+	each dispatch. Time aliases SentTime for the existing client extrapolator.
 ]]
 
 local BallSimulation = require(script.Parent.BallSimulation)
 local StrikeAim = require(script.Parent.StrikeAim)
+local StrikeTrace = require(script.Parent.StrikeTrace)
 
 -- Correct is the ball's state after the server refused a strike, so a client that
 -- predicted it can put the ball back. WallHit is a bounce off an owned wall. Stop is
@@ -28,7 +29,13 @@ export type Event = {
 	Position: Vector2,
 	-- After the event; zero for a Miss
 	Velocity: Vector2,
+	-- Absent on WallBroken, which changes only geometry.
+	StateTime: number?,
+	SentTime: number,
 	Time: number,
+	-- Studio diagnostics. Origin is present only for a correlated Strike or Correct.
+	Origin: StrikeTrace.Origin?,
+	TraceStamp: StrikeTrace.StateStamp?,
 }
 
 -- A Territory as the client draws it; its owner is a model attribute (see CourtAttributes)
@@ -61,7 +68,10 @@ export type Sync = {
 	Position: Vector2,
 	-- Zero while the ball waits to relaunch
 	Velocity: Vector2,
+	StateTime: number,
+	SentTime: number,
 	Time: number,
+	TraceStamp: StrikeTrace.StateStamp?,
 }
 
 export type Message = Event | Sync

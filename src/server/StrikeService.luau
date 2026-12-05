@@ -42,11 +42,15 @@ local Module = {}
 -- What a strike decision used, filled in only while StrikeTrace is enabled
 type Record = {
 	ReceivedAt: number,
+	Origin: StrikeTrace.Origin?,
 	CooldownRemaining: number?,
 	ServerPosition: Vector2?,
 	ClaimedPosition: Vector2?,
+	StrikerPosition: Vector2?,
 	AllowanceStuds: number?,
 	IsDistrusted: boolean?,
+	Correction: string?,
+	ClaimCheck: string?,
 	Court: StrikeTrace.CourtTrace,
 }
 
@@ -54,6 +58,13 @@ local cooldowns: { [Player]: Cooldown.Cooldown? } = {}
 -- The Session in which each Player reported a strike position they never
 -- reached; their claims are ignored while they stay in it
 local distrustedSessions: { [Player]: Session? } = {}
+
+local function correct(player: Player, record: Record?)
+	local status = CourtBallService.correct(player, if record then record.Origin else nil)
+	if record ~= nil then
+		record.Correction = status
+	end
+end
 
 -- Returns the reason for the decision, which only the trace reads
 local function judgeStrike(player: Player, aim: unknown, clickTime: unknown, position: unknown, record: Record?): string
@@ -93,7 +104,7 @@ local function judgeStrike(player: Player, aim: unknown, clickTime: unknown, pos
 		record.CooldownRemaining = cooldown:GetRemaining()
 	end
 	if not cooldown:TryUse() then
-		CourtBallService.correct(player)
+		correct(player, record)
 		return "Cooldown"
 	end
 
@@ -116,18 +127,33 @@ local function judgeStrike(player: Player, aim: unknown, clickTime: unknown, pos
 		record.IsDistrusted = isDistrusted
 	end
 	if not isDistrusted and not ClaimCheck.isReachable(claim, serverPosition, allowance) then
-		CourtBallService.correct(player)
+		correct(player, record)
 		return "Unreachable"
 	end
 
 	local strikerPosition = if isDistrusted then serverPosition else claim
-	local courtTrace = if record ~= nil then record.Court else nil
-	local result =
-		court:TryStrike(player, strikerPosition, court:ToCourtDirection(aimDirection), rewindSeconds, courtTrace)
+	if record ~= nil then
+		record.StrikerPosition = strikerPosition
+	end
+	local origin = if record then record.Origin else nil
+	local result = court:TryStrike(
+		player,
+		strikerPosition,
+		court:ToCourtDirection(aimDirection),
+		rewindSeconds,
+		if record then record.Court else nil,
+		origin,
+		clickedAt
+	)
 	if result ~= "Struck" then
-		CourtBallService.correct(player)
+		correct(player, record)
 	elseif not isDistrusted then
-		MovementGuard.expectClaim(player, claim)
+		local status = MovementGuard.expectClaim(player, claim, if origin then origin.RequestId else nil)
+		if record ~= nil then
+			record.ClaimCheck = status
+		end
+	elseif record ~= nil then
+		record.ClaimCheck = "Distrusted"
 	end
 	return result
 end
@@ -136,24 +162,45 @@ local function onClaimFailed(player: Player)
 	distrustedSessions[player] = SessionService.getSessionOf(player)
 end
 
-local function onStrikeRequested(player: Player, aim: unknown, clickTime: unknown, position: unknown)
+local function onStrikeRequested(player: Player, aim: unknown, clickTime: unknown, position: unknown, request: unknown)
 	if not StrikeTrace.isEnabled() then
 		judgeStrike(player, aim, clickTime, position, nil)
 		return
 	end
 
-	local record: Record = { ReceivedAt = workspace:GetServerTimeNow(), Court = {} }
+	local receivedAt = workspace:GetServerTimeNow()
+	local requestId = StrikeTrace.getRequestId(request)
+	local record: Record = {
+		ReceivedAt = receivedAt,
+		Origin = if requestId then { UserId = player.UserId, RequestId = requestId } else nil,
+		Court = {},
+	}
 	local reason = judgeStrike(player, aim, clickTime, position, record)
-	local click = if typeof(clickTime) == "number" then clickTime else nil
+	local decidedAt = workspace:GetServerTimeNow()
+	local click = if typeof(clickTime) == "number" and math.abs(clickTime) < math.huge then clickTime else nil
 	local court = record.Court
 	StrikeTrace.count("S", reason)
 	StrikeTrace.log(
 		"S",
 		"decision",
+		"player",
+		player.UserId,
+		"request",
+		requestId,
 		"click",
 		click,
+		"received",
+		receivedAt,
+		"decided",
+		decidedAt,
+		"result",
+		if reason == "Struck" then "Accepted" else "Rejected",
 		"reason",
 		reason,
+		"correct",
+		record.Correction,
+		"claimCheck",
+		record.ClaimCheck,
 		"age",
 		if click then record.ReceivedAt - click else nil,
 		"cooldownLeft",
@@ -170,14 +217,24 @@ local function onStrikeRequested(player: Player, aim: unknown, clickTime: unknow
 		record.AllowanceStuds,
 		"distrusted",
 		record.IsDistrusted,
+		"strikerPos",
+		record.StrikerPosition,
+		"requestedRewind",
+		court.RequestedRewind,
 		"rewind",
 		court.UsedRewind,
+		"rewindClamped",
+		if court.UsedRewind ~= nil then court.UsedRewind ~= court.RequestedRewind else nil,
 		"clock",
 		court.Clock,
 		"accum",
 		court.Accumulator,
-		"dropped",
+		"droppedSeconds",
 		court.DroppedSeconds,
+		"sampleClock",
+		court.SampleClock,
+		"evaluatedClock",
+		court.StrikeClock,
 		"sampleShift",
 		if court.StrikeClock and court.SampleClock then court.StrikeClock - court.SampleClock else nil,
 		"ballThen",

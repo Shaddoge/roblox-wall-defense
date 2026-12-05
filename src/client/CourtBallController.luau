@@ -60,6 +60,10 @@ type View = {
 	PulseUntil: number,
 	-- Kept for StrikeTrace only
 	Trace: {
+		Stamp: StrikeTrace.StateStamp?,
+		CursorClock: number?,
+		GeometryVersion: number?,
+		Comparison: { RequestId: number, Predicted: boolean, Stamp: StrikeTrace.StateStamp? }?,
 		LastKind: string?,
 		LastSentAt: number?,
 		LastAge: number?,
@@ -68,8 +72,10 @@ type View = {
 		-- After a Strike or Correct: the largest one-frame move of the drawn
 		-- ball until SettleUntil (os.clock)
 		SettleKind: string?,
+		SettleOrigin: StrikeTrace.Origin?,
 		SettleUntil: number,
 		SettlePeak: number,
+		SettleExcess: number,
 	},
 }
 
@@ -193,17 +199,82 @@ local function setCourse(
 	velocity: Vector2,
 	serverTime: number,
 	isBlended: boolean,
-	maxBlendedStuds: number
+	maxBlendedStuds: number,
+	stamp: StrikeTrace.StateStamp?
 )
 	local drawn = view.State.Position + view.Offset
 
 	local state: BallSimulation.State = { Position = position, Velocity = velocity }
-	local elapsed = math.clamp(workspace:GetServerTimeNow() - serverTime, 0, MAX_CATCH_UP_SECONDS)
+	local age = workspace:GetServerTimeNow() - serverTime
+	local elapsed = math.clamp(age, 0, MAX_CATCH_UP_SECONDS)
 	BallSimulation.step(state, elapsed, view.Polygon, WallDefenseConfig.Ball)
 	view.State = state
 
 	local offset = drawn - state.Position
 	view.Offset = if isBlended and offset.Magnitude <= maxBlendedStuds then offset else Vector2.zero
+
+	local trace = view.Trace
+	trace.Stamp = stamp
+	trace.CursorClock = if stamp and age >= 0 and age <= MAX_CATCH_UP_SECONDS then stamp.StateClock + elapsed else nil
+	if trace.CursorClock == nil then
+		trace.Comparison = nil
+	end
+end
+
+-- Observe the exact durations the live client simulates. To compare, advance
+-- copies of the earlier state only, with the same polygon, to the later clock.
+local function equalTimeError(view: View, event: CourtBallMessage.Event): (number?, number?, string?)
+	local trace = view.Trace
+	local origin = event.Origin
+	local stamp = event.TraceStamp
+	local baseline = trace.Stamp
+	local cursor = trace.CursorClock
+	local comparison = trace.Comparison
+	if
+		origin == nil
+		or origin.UserId ~= player.UserId
+		or comparison == nil
+		or origin.RequestId ~= comparison.RequestId
+	then
+		return nil, nil, "NoMatchingInput"
+	end
+	local inputStamp = comparison.Stamp
+	if stamp == nil or baseline == nil or cursor == nil or inputStamp == nil then
+		return nil, nil, "NoClockCoverage"
+	end
+	if
+		stamp.Epoch ~= baseline.Epoch
+		or stamp.Epoch ~= inputStamp.Epoch
+		or stamp.DroppedSeconds ~= baseline.DroppedSeconds
+		or stamp.DroppedSeconds ~= inputStamp.DroppedSeconds
+	then
+		return nil, nil, "Discontinuity"
+	end
+	if
+		stamp.GeometryVersion ~= baseline.GeometryVersion
+		or stamp.GeometryVersion ~= inputStamp.GeometryVersion
+		or stamp.GeometryVersion ~= trace.GeometryVersion
+	then
+		return nil, nil, "GeometryChanged"
+	end
+	if math.abs(cursor - stamp.StateClock) > MAX_CATCH_UP_SECONDS or stamp.StateClock < baseline.StateClock then
+		return nil, nil, "OutsideComparisonWindow"
+	end
+	-- A stopped course may belong to a terminal event or pending relaunch.
+	if view.State.Velocity == Vector2.zero or event.Velocity == Vector2.zero then
+		return nil, nil, "Stopped"
+	end
+
+	local target = math.max(cursor, stamp.StateClock)
+	local client = { Position = view.State.Position, Velocity = view.State.Velocity }
+	local server = { Position = event.Position, Velocity = event.Velocity }
+	local rules = WallDefenseConfig.Ball
+	BallSimulation.step(client, target - cursor, view.Polygon, rules)
+	BallSimulation.step(server, target - stamp.StateClock, view.Polygon, rules)
+	if client.Velocity == Vector2.zero or server.Velocity == Vector2.zero then
+		return nil, nil, "TerminalEvent"
+	end
+	return (client.Position - server.Position).Magnitude, target, nil
 end
 
 --[[
@@ -220,9 +291,8 @@ local function predictStrike(view: View, aim: Vector3): string
 		return "NoRoot"
 	end
 
-	-- Out of range the swing misses, so the ball is left alone. The reach is
-	-- inside the server's, so a predicted strike is never refused (see
-	-- Strike.ClientToleranceStuds).
+	-- Out of range the swing leaves the ball alone. The server tests its own
+	-- historical ball and character positions.
 	local reach = WallDefenseConfig.Strike.Radius + WallDefenseConfig.Strike.ClientToleranceStuds
 	if (getDrawnPosition(view) - playerPosition).Magnitude > reach then
 		return "OutOfRange"
@@ -245,27 +315,42 @@ local function predictStrike(view: View, aim: Vector3): string
 	return "Predicted"
 end
 
-local function startSettleTrace(view: View, kind: string)
+local function startSettleTrace(view: View, kind: string, origin: StrikeTrace.Origin?)
 	view.Trace.SettleKind = kind
+	view.Trace.SettleOrigin = origin
 	view.Trace.SettleUntil = os.clock() + TRACE_SETTLE_SECONDS
 	view.Trace.SettlePeak = 0
+	view.Trace.SettleExcess = 0
 end
 
 -- Logs the client's picture at the moment of a strike, before it is predicted
-local function traceStrike(view: View, aim: Vector3, clickTime: number)
+local function traceStrike(view: View, aim: Vector3, clickTime: number, requestId: number?)
 	local raw = view.State.Position
 	local drawn = getDrawnPosition(view)
 	local playerPosition = getPlayerCourtPosition(view)
 	local pendingBefore = view.PendingPredictions
 	local trace = view.Trace
 	local reason = predictStrike(view, aim)
+	trace.Comparison = if pendingBefore == 0
+			and requestId ~= nil
+			and trace.CursorClock ~= nil
+		then { RequestId = requestId, Predicted = reason == "Predicted", Stamp = trace.Stamp }
+		else nil
 	if reason == "Predicted" then
-		startSettleTrace(view, "Predicted")
+		startSettleTrace(
+			view,
+			"Predicted",
+			if requestId then { UserId = player.UserId, RequestId = requestId } else nil
+		)
 	end
 
 	StrikeTrace.log(
 		"C",
 		"strike",
+		"player",
+		player.UserId,
+		"request",
+		requestId,
 		"click",
 		clickTime,
 		"predict",
@@ -274,6 +359,8 @@ local function traceStrike(view: View, aim: Vector3, clickTime: number)
 		playerPosition,
 		"raw",
 		raw,
+		"sampleClock",
+		trace.CursorClock,
 		"drawn",
 		drawn,
 		"offset",
@@ -301,6 +388,7 @@ end
 
 local function renderStep(view: View, deltaSeconds: number)
 	local radius = WallDefenseConfig.Ball.Radius
+	local rawBefore = view.State.Position
 	BallSimulation.step(view.State, deltaSeconds, view.Polygon, WallDefenseConfig.Ball)
 
 	local timeConstant = if view.Offset.Magnitude > LARGE_OFFSET_STUDS
@@ -313,12 +401,42 @@ local function renderStep(view: View, deltaSeconds: number)
 
 	local position = getDrawnPosition(view)
 	local trace = view.Trace
+	if trace.CursorClock ~= nil then
+		if deltaSeconds <= MAX_CATCH_UP_SECONDS then
+			trace.CursorClock += deltaSeconds
+		else
+			trace.CursorClock = nil
+			trace.Comparison = nil
+		end
+	end
 	trace.LastRenderDelta = deltaSeconds
 	if trace.SettleKind ~= nil then
-		trace.SettlePeak = math.max(trace.SettlePeak, (position - trace.LastDrawn).Magnitude)
+		local drawnMove = (position - trace.LastDrawn).Magnitude
+		local rawMove = (view.State.Position - rawBefore).Magnitude
+		trace.SettlePeak = math.max(trace.SettlePeak, drawnMove)
+		trace.SettleExcess = math.max(trace.SettleExcess, drawnMove - rawMove)
 		if os.clock() >= trace.SettleUntil then
-			StrikeTrace.log("C", "settle", "after", trace.SettleKind, "peakFrameMove", trace.SettlePeak)
+			local origin = trace.SettleOrigin
+			if StrikeTrace.isEnabled() then
+				StrikeTrace.log(
+					"C",
+					"settle",
+					"after",
+					trace.SettleKind,
+					"player",
+					if origin then origin.UserId else nil,
+					"request",
+					if origin then origin.RequestId else nil,
+					"viewer",
+					player.UserId,
+					"peakFrameMove",
+					trace.SettlePeak,
+					"peakExcessMove",
+					trace.SettleExcess
+				)
+			end
 			trace.SettleKind = nil
+			trace.SettleOrigin = nil
 		end
 	end
 	trace.LastDrawn = position
@@ -383,13 +501,15 @@ local function createView(sync: CourtBallMessage.Sync)
 		Feedback = if sync.Model then trove:Add(CourtFeedback.new(folder, sync.Model, sync)) else nil,
 		PulseUntil = 0,
 		Trace = {
+			GeometryVersion = if sync.TraceStamp then sync.TraceStamp.GeometryVersion else nil,
 			LastRenderDelta = 0,
 			LastDrawn = sync.Position,
 			SettleUntil = 0,
 			SettlePeak = 0,
+			SettleExcess = 0,
 		},
 	}
-	setCourse(view, sync.Position, sync.Velocity, sync.Time, false, MAX_BLENDED_OFFSET_STUDS)
+	setCourse(view, sync.Position, sync.Velocity, sync.Time, false, MAX_BLENDED_OFFSET_STUDS, sync.TraceStamp)
 
 	trove:Connect(RunService.RenderStepped, function(deltaSeconds: number)
 		renderStep(view, deltaSeconds)
@@ -410,6 +530,20 @@ local function createView(sync: CourtBallMessage.Sync)
 end
 
 local function onCourtBallMessage(message: CourtBallMessage.Message)
+	if (message.Kind == "Sync" or message.Kind == "Stop") and StrikeTrace.isEnabled() then
+		StrikeTrace.log(
+			"C",
+			"timing",
+			"kind",
+			message.Kind,
+			"viewer",
+			player.UserId,
+			"stateTime",
+			message.StateTime,
+			"sent",
+			message.SentTime
+		)
+	end
 	if message.Kind == "Sync" then
 		if isInCourt() then
 			createView(message :: CourtBallMessage.Sync)
@@ -420,6 +554,25 @@ local function onCourtBallMessage(message: CourtBallMessage.Message)
 	-- Messages sent before the Sync describe a picture the client has not got
 	local view = currentView
 	if view == nil then
+		local origin = message.Origin
+		if origin ~= nil and StrikeTrace.isEnabled() then
+			StrikeTrace.log(
+				"C",
+				"message",
+				"kind",
+				message.Kind,
+				"player",
+				origin.UserId,
+				"request",
+				origin.RequestId,
+				"viewer",
+				player.UserId,
+				"received",
+				workspace:GetServerTimeNow(),
+				"ignored",
+				"NoView"
+			)
+		end
 		return
 	end
 
@@ -438,6 +591,10 @@ local function onCourtBallMessage(message: CourtBallMessage.Message)
 		local panel = event.Panel
 		if side ~= nil and panel ~= nil then
 			BallSimulation.setPanelBehavior(view.Polygon, side, panel, "Miss")
+			local trace = view.Trace
+			if trace.GeometryVersion ~= nil then
+				trace.GeometryVersion += 1
+			end
 			if view.Feedback ~= nil then
 				view.Feedback:SetPanelBroken(side, panel)
 			end
@@ -451,7 +608,8 @@ local function onCourtBallMessage(message: CourtBallMessage.Message)
 	if event.Kind == "Stop" then
 		view.PendingPredictions = 0
 		view.PulseUntil = 0
-		setCourse(view, event.Position, Vector2.zero, event.Time, false, math.huge)
+		view.Trace.Comparison = nil
+		setCourse(view, event.Position, Vector2.zero, event.Time, false, math.huge, event.TraceStamp)
 		return
 	end
 
@@ -466,7 +624,22 @@ local function onCourtBallMessage(message: CourtBallMessage.Message)
 	local isStaleEvent = event.Kind == "Bounce" or event.Kind == "WallHit" or event.Kind == "Miss"
 	if isStaleEvent and view.PendingPredictions > 0 then
 		if StrikeTrace.isEnabled() then
-			StrikeTrace.log("C", "message", "kind", event.Kind, "sent", event.Time, "ignored", "PendingStrike")
+			StrikeTrace.log(
+				"C",
+				"message",
+				"kind",
+				event.Kind,
+				"viewer",
+				player.UserId,
+				"sent",
+				event.SentTime,
+				"stateTime",
+				event.StateTime,
+				"received",
+				workspace:GetServerTimeNow(),
+				"ignored",
+				"PendingStrike"
+			)
 		end
 		return
 	end
@@ -479,8 +652,20 @@ local function onCourtBallMessage(message: CourtBallMessage.Message)
 	local isStrikeAnswer = event.Kind == "Correct" or event.Kind == "Strike"
 	local maxBlendedStuds = if isStrikeAnswer then math.huge else MAX_BLENDED_OFFSET_STUDS
 	local isTraced = StrikeTrace.isEnabled()
+	local received = if isTraced then workspace:GetServerTimeNow() else 0
 	local drawnBefore = if isTraced then getDrawnPosition(view) else Vector2.zero
-	setCourse(view, event.Position, event.Velocity, event.Time, isBlended, maxBlendedStuds)
+	local rawError: number?, comparisonClock: number?, comparisonSkip: string?
+	if isTraced and isStrikeAnswer then
+		rawError, comparisonClock, comparisonSkip = equalTimeError(view, event)
+	end
+	local cursorBefore = view.Trace.CursorClock
+	setCourse(view, event.Position, event.Velocity, event.Time, isBlended, maxBlendedStuds, event.TraceStamp)
+	-- After an unpredicted input, a ricochet can still provide the actual
+	-- client baseline for measuring the difference when the answer arrives.
+	local comparison = view.Trace.Comparison
+	if event.Kind ~= "Bounce" and event.Kind ~= "WallHit" or (comparison ~= nil and comparison.Predicted) then
+		view.Trace.Comparison = nil
+	end
 
 	if event.Kind == "Strike" then
 		if view.PendingPredictions > 0 then
@@ -507,25 +692,57 @@ local function onCourtBallMessage(message: CourtBallMessage.Message)
 	end
 
 	if isTraced then
-		local age = workspace:GetServerTimeNow() - event.Time
+		local age = received - event.Time
 		local trace = view.Trace
+		local origin = event.Origin
+		local stamp = event.TraceStamp
 		trace.LastKind = event.Kind
 		trace.LastSentAt = event.Time
 		trace.LastAge = age
 		if event.Kind == "Strike" or event.Kind == "Correct" then
-			startSettleTrace(view, event.Kind)
+			startSettleTrace(view, event.Kind, origin)
 		end
 		StrikeTrace.log(
 			"C",
 			"message",
+			"player",
+			if origin then origin.UserId else nil,
+			"request",
+			if origin then origin.RequestId else nil,
+			"viewer",
+			player.UserId,
 			"kind",
 			event.Kind,
 			"sent",
-			event.Time,
+			event.SentTime,
+			"stateTime",
+			event.StateTime,
+			"received",
+			received,
 			"age",
 			age,
+			"applied",
+			true,
+			"clientClock",
+			cursorBefore,
+			"stateClock",
+			if stamp then stamp.StateClock else nil,
+			"referenceClock",
+			if stamp then stamp.ReferenceClock else nil,
+			"referenceTime",
+			if stamp then stamp.ReferenceServerTime else nil,
+			"epoch",
+			if stamp then stamp.Epoch else nil,
+			"droppedSeconds",
+			if stamp then stamp.DroppedSeconds else nil,
 			"error",
 			(drawnBefore - view.State.Position).Magnitude,
+			"rawError",
+			rawError,
+			"comparisonClock",
+			comparisonClock,
+			"comparisonSkip",
+			comparisonSkip,
 			"blended",
 			view.Offset ~= Vector2.zero,
 			"pending",
@@ -546,18 +763,29 @@ local function onInCourtChanged()
 	end
 end
 
-local function onStrikeSent(aim: Vector3, clickTime: number)
+local function onStrikeSent(aim: Vector3, clickTime: number, requestId: number?)
 	local view = currentView
 	if view == nil then
 		if StrikeTrace.isEnabled() then
-			StrikeTrace.log("C", "strike", "click", clickTime, "predict", "NoView")
+			StrikeTrace.log(
+				"C",
+				"strike",
+				"player",
+				player.UserId,
+				"request",
+				requestId,
+				"click",
+				clickTime,
+				"predict",
+				"NoView"
+			)
 		end
 		return
 	end
 
 	view.Range:Flash()
 	if StrikeTrace.isEnabled() then
-		traceStrike(view, aim, clickTime)
+		traceStrike(view, aim, clickTime, requestId)
 	else
 		predictStrike(view, aim)
 	end

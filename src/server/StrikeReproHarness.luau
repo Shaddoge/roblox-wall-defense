@@ -3,11 +3,10 @@
 --[[
 	Studio-only helpers that put a Player's Court ball into a known state, so
 	strike synchronization cases can be repeated (see StrikeTrace and
-	docs/playtest-log.md). Nothing requires this module: run it from the
-	command bar or a Studio MCP eval during a playtest, for example
+	docs/playtest-log.md). The server owns the fixture so it uses the live
+	Court registry. In a solo playtest's server Command Bar, run:
 
-		local Harness = require(game.ServerScriptService.Server.StrikeReproHarness)
-		Harness.pin(game.Players:GetPlayers()[1], Vector2.new(0, -10))
+		workspace:SetAttribute("StrikeFixtureDistance", 7.25)
 
 	It reaches into the Court's private state on purpose; it is a test tool,
 	not an API.
@@ -15,12 +14,15 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local Players = game:GetService("Players")
 
 local WallDefenseConfig = require(ReplicatedStorage.Shared.WallDefenseConfig)
 local CourtActionGuard = require(script.Parent.CourtActionGuard)
+local CourtBallService = require(script.Parent.CourtBallService)
 
 -- Slow enough to stay put, fast enough that the Court counts the ball as moving
 local PINNED_SPEED = 0.01
+local EDGE_REQUEST_ATTRIBUTE = "StrikeFixtureDistance"
 
 if not RunService:IsStudio() then
 	error("StrikeReproHarness is for Studio only")
@@ -35,9 +37,12 @@ local stats = { Struck = 0, Bounce = 0, Miss = 0 }
 
 local function getCourtAndRoot(player: Player)
 	local court = CourtActionGuard.getCourt(player)
+	if court == nil then
+		error(`{player.Name} has no registered Court yet`)
+	end
 	local root = CourtActionGuard.getAliveRoot(player)
-	if court == nil or root == nil then
-		error(`{player.Name} has no Court or no living character`)
+	if root == nil then
+		error(`{player.Name} has no living character root yet`)
 	end
 	return court, root
 end
@@ -47,6 +52,7 @@ local function setBall(court: any, position: Vector2, velocity: Vector2)
 	court._MissClock = nil
 	court._RelaunchAt = nil
 	table.clear(court._History)
+	court:_ResetTraceEpoch()
 	court:_Record(court._Clock, position, velocity)
 end
 
@@ -72,6 +78,87 @@ local function watch(court: any)
 	end)
 	eventConnection = court.BallEvent:Connect(function(event)
 		stats[event.Kind] = (stats[event.Kind] or 0) + 1
+	end)
+end
+
+-- Seed one trial and sync every Player on the Court so real input sees the
+-- same starting course as the server. In a live rally velocity is in Court space.
+function Module.seed(player: Player, offset: Vector2, velocity: Vector2)
+	disconnectAll()
+	local court, root = getCourtAndRoot(player)
+	court._LastStrikeClock = nil
+	court._LastStriker = nil
+	setBall(court, court:ToCourtPosition(root.Position) + offset, velocity)
+	watch(court)
+	for _, viewer in Players:GetPlayers() do
+		if CourtActionGuard.getCourt(viewer) == court then
+			CourtBallService.resync(viewer)
+		end
+	end
+end
+
+-- A one-player Command Bar fixture. Wait for Practice to finish placing the
+-- Player, then put the Ball at the requested distance in a clear direction.
+function Module.edge(distance: number)
+	assert(RunService:IsServer(), "The edge fixture runs on the Studio server")
+	assert(distance > 0 and distance < math.huge, "Give edge() a finite positive distance in studs")
+
+	local deadline = os.clock() + 10
+	repeat
+		local viewers = Players:GetPlayers()
+		assert(#viewers <= 1, "Run edge() in a one-player Solo Practice playtest")
+		local player = viewers[1]
+		local court = if player then CourtActionGuard.getCourt(player) else nil
+		local root = if player then CourtActionGuard.getAliveRoot(player) else nil
+		if player and court and root and court:ContainsPositionFor(player, root.Position, 0) then
+			local position = court:ToCourtPosition(root.Position)
+			local polygon = court:GetBallSnapshot().Polygon
+			local bestOffset: Vector2? = nil
+			local bestClearance = WallDefenseConfig.Ball.Radius + 0.5
+			for index = 0, 7 do
+				local angle = index * math.pi / 4
+				local offset = Vector2.new(math.cos(angle), math.sin(angle)) * distance
+				local clearance = math.huge
+				for _, segment in polygon do
+					clearance = math.min(clearance, (position + offset - segment.Start):Dot(segment.Normal))
+				end
+				if clearance > bestClearance then
+					bestOffset, bestClearance = offset, clearance
+				end
+			end
+			assert(bestOffset ~= nil, "Move away from the Court walls and try edge() again")
+			workspace:SetAttribute("StrikeTrace", true)
+			Module.seed(player, bestOffset, Vector2.new(0, -PINNED_SPEED))
+			print(`[StrikeFixture] Ready at {distance} studs. Switch to Client and strike once without moving.`)
+			return
+		end
+		task.wait(0.1)
+	until os.clock() >= deadline
+	error("Solo Practice did not place a living Player inside a Court within 10 seconds")
+end
+
+function Module.start()
+	local busy = false
+	workspace:GetAttributeChangedSignal(EDGE_REQUEST_ATTRIBUTE):Connect(function()
+		local distance = workspace:GetAttribute(EDGE_REQUEST_ATTRIBUTE)
+		if distance == nil then
+			return
+		end
+		workspace:SetAttribute(EDGE_REQUEST_ATTRIBUTE, nil)
+		if typeof(distance) ~= "number" or not (distance > 0 and distance < math.huge) then
+			warn("[StrikeFixture] Set StrikeFixtureDistance to a finite positive distance in studs.")
+			return
+		end
+		if busy then
+			warn("[StrikeFixture] A setup is already in progress.")
+			return
+		end
+		busy = true
+		local ok, message = pcall(Module.edge, distance)
+		busy = false
+		if not ok then
+			warn(`[StrikeFixture] {message}`)
+		end
 	end)
 end
 

@@ -19,6 +19,7 @@ local Trove = require(ReplicatedStorage.Packages.trove)
 
 local Cooldown = require(ReplicatedStorage.Shared.Cooldown)
 local CourtBallMessage = require(ReplicatedStorage.Shared.CourtBallMessage)
+local StrikeTrace = require(ReplicatedStorage.Shared.StrikeTrace)
 local Court = require(script.Parent.Court)
 local CourtActionGuard = require(script.Parent.CourtActionGuard)
 local PlayerService = require(script.Parent.PlayerService)
@@ -44,21 +45,48 @@ local function sendEvent(
 	position: Vector2,
 	velocity: Vector2,
 	side: number?,
-	panel: number?
+	panel: number?,
+	stateTime: number?,
+	stamp: StrikeTrace.StateStamp?,
+	origin: StrikeTrace.Origin?
 )
+	local sentTime = workspace:GetServerTimeNow()
 	local message: CourtBallMessage.Event = {
 		Kind = kind,
 		Side = side,
 		Panel = panel,
 		Position = position,
 		Velocity = velocity,
-		Time = workspace:GetServerTimeNow(),
+		StateTime = stateTime,
+		SentTime = sentTime,
+		Time = sentTime,
+		Origin = origin,
+		TraceStamp = stamp,
 	}
 	CourtBall:FireClient(player, message)
+	if origin ~= nil and player.UserId == origin.UserId then
+		StrikeTrace.log(
+			"S",
+			"sent",
+			"player",
+			origin.UserId,
+			"request",
+			origin.RequestId,
+			"kind",
+			kind,
+			"sent",
+			message.SentTime,
+			"stateTime",
+			stateTime,
+			"stateClock",
+			if stamp then stamp.StateClock else nil
+		)
+	end
 end
 
 local function sendSync(player: Player, court: Court.Court)
 	local snapshot = court:GetBallSnapshot()
+	local sentTime = workspace:GetServerTimeNow()
 	local message: CourtBallMessage.Sync = {
 		Kind = "Sync",
 		Frame = snapshot.Frame,
@@ -69,7 +97,10 @@ local function sendSync(player: Player, court: Court.Court)
 		Territories = snapshot.Territories,
 		Position = snapshot.Position,
 		Velocity = snapshot.Velocity,
-		Time = workspace:GetServerTimeNow(),
+		StateTime = snapshot.StateTime,
+		SentTime = sentTime,
+		Time = sentTime,
+		TraceStamp = court:GetTraceStamp(),
 	}
 	CourtBall:FireClient(player, message)
 end
@@ -89,22 +120,27 @@ local function subscribe(player: Player, court: Court.Court)
 
 	local trove = Trove.new()
 	subscriptions[player] = trove
-	trove:Connect(court.BallLaunched, function(position: Vector2, velocity: Vector2)
-		sendEvent(player, "Launch", position, velocity)
+	trove:Connect(court.BallLaunched, function(position, velocity, stamp, stateTime)
+		sendEvent(player, "Launch", position, velocity, nil, nil, stateTime, stamp)
 	end)
-	trove:Connect(court.BallStruck, function(position: Vector2, velocity: Vector2)
-		sendEvent(player, "Strike", position, velocity)
+	trove:Connect(court.BallStruck, function(position, velocity, stamp, origin, stateTime)
+		sendEvent(player, "Strike", position, velocity, nil, nil, stateTime, stamp, origin)
 	end)
-	trove:Connect(court.BallEvent, function(event)
+	trove:Connect(court.BallEvent, function(event, stamp, stateTime)
 		-- Only a WallHit names its place, which the client flashes
 		if event.Kind == "WallHit" then
-			sendEvent(player, event.Kind, event.Position, event.Velocity, event.Side, event.Panel)
+			sendEvent(player, event.Kind, event.Position, event.Velocity, event.Side, event.Panel, stateTime, stamp)
 		else
-			sendEvent(player, event.Kind, event.Position, event.Velocity)
+			sendEvent(player, event.Kind, event.Position, event.Velocity, nil, nil, stateTime, stamp)
 		end
 	end)
-	trove:Connect(court.BallStopped, function(position: Vector2)
-		sendEvent(player, "Stop", position, Vector2.zero)
+	trove:Connect(court.BallStopped, function(position, stamp, stateTime)
+		sendEvent(player, "Stop", position, Vector2.zero, nil, nil, stateTime, stamp)
+	end)
+	trove:Connect(court.ClockReset, function()
+		if CourtActionGuard.getCourt(player) == court then
+			sendSync(player, court)
+		end
 	end)
 	trove:Connect(court.WallBroken, function(side: number, panel: number)
 		sendEvent(player, "WallBroken", Vector2.zero, Vector2.zero, side, panel)
@@ -143,20 +179,37 @@ end
 	it back within a round trip. Does nothing for a Player who is not
 	subscribed or has no Court.
 ]]
-function Module.correct(player: Player)
+function Module.correct(
+	player: Player,
+	origin: StrikeTrace.Origin?
+): "Sent" | "NoCourt" | "NoSubscription" | "Throttled"
 	local court = CourtActionGuard.getCourt(player)
-	if court == nil or subscriptions[player] == nil then
-		return
+	if court == nil then
+		return "NoCourt"
+	end
+	if subscriptions[player] == nil then
+		return "NoSubscription"
 	end
 
 	local cooldown = correctCooldowns[player] or Cooldown.new(CORRECT_COOLDOWN_SECONDS)
 	correctCooldowns[player] = cooldown
 	if not cooldown:TryUse() then
-		return
+		return "Throttled"
 	end
 
 	local snapshot = court:GetBallSnapshot()
-	sendEvent(player, "Correct", snapshot.Position, snapshot.Velocity)
+	sendEvent(
+		player,
+		"Correct",
+		snapshot.Position,
+		snapshot.Velocity,
+		nil,
+		nil,
+		snapshot.StateTime,
+		court:GetTraceStamp(),
+		origin
+	)
+	return "Sent"
 end
 
 --[[

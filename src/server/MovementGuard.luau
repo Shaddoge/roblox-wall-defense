@@ -167,6 +167,10 @@ local function step(player: Player, tracker: Tracker, now: number, deltaSeconds:
 				StrikeTrace.log(
 					"S",
 					"claim",
+					"player",
+					player.UserId,
+					"request",
+					claim.RequestId,
 					"verdict",
 					verdict,
 					"after",
@@ -258,18 +262,27 @@ end
 	that is not tracked, or while the server ignores its positions after moving
 	it.
 ]]
-function Module.expectClaim(player: Player, courtPosition: Vector2)
+function Module.expectClaim(
+	player: Player,
+	courtPosition: Vector2,
+	requestId: number?
+): "Scheduled" | "NoTracker" | "Settling"
 	local tracker = trackers[player]
-	if tracker == nil or tracker.SettleStartedAt ~= nil then
-		return
+	if tracker == nil then
+		return "NoTracker"
+	end
+	if tracker.SettleStartedAt ~= nil then
+		return "Settling"
 	end
 
 	local now = os.clock()
 	ClaimCheck.add(tracker.Claims, {
+		RequestId = requestId,
 		Position = courtPosition,
 		ReceivedAt = now,
 		Deadline = now + STRIKE.ClaimCheckSeconds,
 	}, MAX_PENDING_CLAIMS)
+	return "Scheduled"
 end
 
 -- Allows one dash's distance on top of walking, for a dash the server accepted

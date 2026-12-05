@@ -2,6 +2,93 @@
 
 Newest entry first. Each entry records what was observed, what changed because of it, and the next test. Fun is judged by the developer; record the verdict in their words, not as a claim.
 
+## 2026-12-06 — Step 2A server timestamp checks
+
+A deterministic Lune run exercised the production Court, Ball simulation, and network service with a controlled clock and two in-process recipients. A Ball starting half a stud from contact at 60 studs/s hit at 8.333 ms. Both recipients got the same contact time even though the heartbeat sent the event at 400 ms. The Court advanced 250 ms, dropped 150 ms, and sent one fresh Sync per recipient after the bounce. A later ordinary heartbeat preserved its fractional tick and sent no reset. The run also checked the original-click boundary on either side of processing the stall, a subsequent accepted Strike, a replayed Miss earlier than its Strike endpoint, Correct, Stop, and the geometry-only WallBroken. Timestamps were available with tracing disabled.
+
+**Two-client Studio check passed.** Both clients in epoch 78 received the same contact timestamps to the trace's millisecond precision.
+
+| Event | Court state clock (s) | StateTime | SentTime | Player1 receipt | Player2 receipt |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Bounce | 2.779 | 1796501593.521 | 1796501593.542 | 1796501593.668 | 1796501593.681 |
+| WallHit | 2.825 | 1796501593.567 | 1796501593.592 | 1796501593.717 | 1796501593.730 |
+
+The server sent the Bounce 21 ms after contact and the WallHit 25 ms after contact. Player2 logged receipt 13 ms later for both events in estimated server time. Both contacts reported zero dropped time. The capped-stall Sync remains covered by the deterministic local run. The earlier nearly still results remain the reach control.
+
+## 2026-12-06: Nearly still Solo Practice Strike
+
+**Verified the server fixture.** Studio printed `[StrikeFixture] Ready` at 7.25 studs. The Ball drifted to 7.406 studs before the input. Client and server both measured 7.406 studs and used the same character position. The sampled Ball velocity was `0.00,-0.01` and there was zero presentation offset. Receipt age was 133 ms, with no rewind clamping. The client reported `OutOfRange` against 7 and the server accepted against 7.5. The response arrived about 248 ms after the click and produced 14.280 studs of presentation error and 14.413 studs of equal-time raw error.
+
+**Reading.** This trial isolates the reach difference at the recorded precision. Both sides agreed on distance before contact and made opposite predictions because they used different thresholds. The nearly still course on the client and the redirected course on the server then diverged before the reply arrived.
+
+**Repeat trials.** Three more seeds at 7.25 studs (requests 8–10) produced client contact distances of 7.274–7.283 studs and server distances of 7.275–7.283 studs. All three were unpredicted and accepted, with 132–134 ms receipt ages and no rewind clamping. Equal-time error was 13.256–14.056 studs and presentation error was 13.127–14.072 studs. Together with the first trial, the repeat establishes the reach-gap behavior in four seeded strikes.
+
+**Outside-gap controls.** The 6.9-stud seed had drifted to 6.975 studs on both sides at request 12. It was predicted and accepted, with 0.057 studs of equal-time error (0.778 studs of presentation error). The 7.6-stud seed produced two inputs with matching client and server distances of 7.627 and 7.647 studs (requests 13–14). Both were unpredicted and rejected as `OutOfRange`, with zero equal-time and presentation error. All three reached the server in 132–133 ms and used their requested rewind. Together, the controls show agreement on both sides of the reach gap and isolate the threshold difference as the reason for the unpredicted acceptances in this fixture.
+
+## 2026-12-06: Solo Practice speed observation
+
+The developer noticed the Ball sometimes speeds up after a Strike. The current rule launches at 40 studs/s, assigns 60 studs/s on each accepted Strike (1.5 times the launch speed), and has no speed loss on ricochet. The Solo trace agrees. Before accepted request 56 the Ball was moving at about 40 studs/s. Before the next accepted request, 57, it was moving at about 60 studs/s. Their presentation errors were 0.406 and 0.405 studs, so this example shows the configured speed boost with little presentation correction. Later hits at 60 change direction while keeping the same assigned speed. Separately, a large visual correction can add several studs of movement in a frame, as seen in the 4G run below.
+
+The captured Solo requests were regular rally strikes. There was no server sample of the nearly still seeded Ball in this capture, so the controlled reach trial remains open.
+
+**Fixture follow-up.** The logs showed the Command Bar call to `edge()` loaded and timed out while ordinary Strikes were reaching the running server. This is consistent with separate ModuleScript state in the Command Bar, as described in the [Roblox ModuleScript reference](https://create.roblox.com/docs/reference/engine/classes/ModuleScript). The Studio server now listens for `StrikeFixtureDistance` on Workspace and runs the fixture against its live Court registry. The handler consumes the attribute so the same distance can be requested again. It waits briefly for a living Player inside their Court, chooses a clear direction, enables the trace, and prints a ready line after seeding and sending a Sync. The live fixture still needs a Studio run after this change.
+
+## 2026-12-06: 4G two-client Strike capture
+
+**Setup.** The developer identified the renewed playtest as Studio's 4G profile. The capture uses Player2 requests 15–19 after the gap in the same Studio windows. Exact profile settings were not recorded. The five correlated Strikes arrived in 154–173 ms and all used their requested rewind. Four were predicted and accepted, and one was accepted without prediction.
+
+**Edge reproduction, Player2 request 19.** The client measured 7.084 studs against its 7-stud prediction reach, with zero offset and wall clamp. The server measured 7.240 against its 7.5-stud reach and accepted. The request arrived in 155 ms, and the contact samples were 4 ms apart on the Court clock. The client's presentation error was 23.052 studs. The equal-time comparison was unavailable (`GeometryChanged`). Both measured distances fall inside the difference between the two reach thresholds, so that difference can account for this result without rewind clamping. This is a second mechanism for a large unpredicted Strike correction, alongside the larger sample-time separation observed in the earlier run.
+
+**Other observations.** Predicted acceptances had presentation errors from 0.214 to 3.501 studs. Three had comparable equal-time raw errors (0.114, 0.393 and 1.696 studs). The other client received the five Strikes 134–143 ms after send and measured 12.340–23.082 studs of presentation error. Those are peer course changes, separate from accuracy on the striking client.
+
+**Next capture.** Seed stationary, nearly still Ball trials at distances just below 7, between 7 and 7.5, and just above 7.5. That will establish the effect of the reach difference in isolation before reviewing any change. Keep the StateTime work and the reach decision as separate steps.
+
+## 2026-12-06: First correlated two-client Strike capture
+
+**Observed in the running Studio server and two local clients.** Player2 request 1 was predicted at 6.294 studs, then rejected as `OutOfRange` at 7.892 studs against the server's 7.5-stud reach. The server chose the reported character position, which matched the client's logged root. The client had zero presentation offset and wall clamp. The request arrived 249 ms after input, used 200 ms of rewind, and received a correlated `Correct` after 481 ms.
+
+**Timing evidence.** The client sampled Court clock 3.313 and the server evaluated 3.365, with no history substitution or dropped server time. The 2.082-stud difference between their sampled Ball positions matches 52 ms of motion at 40 studs/s. This verifies a timing-driven rejection in this trial. The exact simulated network settings were not captured. Presentation correction was 3.609 studs and peak excess frame movement was 1.193 studs. The equal-time comparison was unavailable. The client logged `GeometryChanged`, which can also occur when tracing begins after the client's geometry Sync, so this label alone does not prove a Wall changed.
+
+**Follow-up in the same run.** Seven correlated decisions gave four predicted/accepted, one predicted/rejected, one unpredicted/accepted and one unpredicted/rejected. One additional input had no server decision in the captured window. Receipt ages ranged from 131 to 284 ms, with four rewinds clamped to 200 ms.
+
+| Player / RequestId | Outcome | Receipt age | Contact, client / server | Presentation error / equal-time raw error |
+| --- | --- | --- | --- | --- |
+| Player2 / 4 | Unpredicted, accepted | 284 ms, clamped | 7.385 / 3.029 studs | 19.898 / 20.587 studs |
+| Player1 / 8 | Predicted, accepted | 248 ms, clamped | 1.592 / 0.630 studs | 5.009 / 5.016 studs |
+| Player2 / 2 | Predicted, accepted | 131 ms, unclamped | 2.247 / 2.392 studs | 1.360 / 0.356 studs |
+
+Player2 request 4 had no visual offset at input. Its client and server Ball samples were 90 ms apart on the Court clock and about 5.4 studs apart along the incoming 60-stud/s course. The position used for contact was the same on both sides. This reproduces the large local presentation correction after an unpredicted acceptance. Player1 request 8 reproduces a smaller correction after an accepted prediction. The original pattern with an explicitly ignored Bounce and the exact original inputs remain unconfirmed. The non-striking client also saw 10.539–21.892 studs of presentation error on five confirmed peer Strikes, including three that arrived in 123–138 ms. Keep those peer observations separate from local prediction accuracy.
+
+**Continued capture, Player2 requests 5–12.** All eight inputs now have decisions. At 135–184 ms receipt age, three predictions were accepted and two out-of-range inputs were rejected. The client and server Ball sample clocks differed by at most 10 ms. Accepted predictions showed 0.801–1.106 studs of presentation error. One had a comparable equal-time raw sample of 0.142 studs.
+
+At 283–306 ms receipt age, all three requests used the 200 ms rewind cap. Their contact samples differed by 99–113 ms. Two predictions were accepted with presentation errors of 8.603 and 10.416 studs. The other input was unpredicted at 8.826 studs with zero presentation offset and was accepted at 3.999 studs, with 5.557 studs of presentation error. The equal-time metric was unavailable for all three. This is a comparison of observed receipt ages during live play. The network profile settings and trajectories were not held constant.
+
+**Next capture.** Control the stationary edge distances and repeat on documented network profiles. The trace provides evidence for prioritizing the StateTime and cursor work, while the frequency of each outcome and the isolated contribution of message and render timing still need measurement.
+
+## 2026-12-06: Step 1 correlated Strike diagnostics
+
+**Built.** Join input, decision, state sent, client reply and claim verdict by `player` and `request`. The decision records receipt age, exact Court sample and evaluation clocks, rewind clamping, contact and result. The client records presentation error, same-Court-time raw error when comparable, and peak drawn movement above the raw simulation's movement for the same frame. All logging is Studio-only and disabled by default. The server still applies the original contact and time rules. Vary one condition at a time and capture the output from each window.
+
+1. Start a local server and two clients. Enable tracing from the server command bar with `workspace:SetAttribute("StrikeTrace", true)`. Use a fresh Court or seed a trial so the clients get a traced Sync. Start with the baseline profile, then 150 ms latency plus 100 ms jitter each way with 0.5% loss.
+2. For stationary reach trials, use a separate one-player Solo Practice playtest. Stand still and run `workspace:SetAttribute("StrikeFixtureDistance", 7.25)` in the server Command Bar. After `[StrikeFixture] Ready` and the Ball appears beside the Player, use the normal Strike input once without moving. Repeat at 6.9 and 7.6 studs. At identical positions the 7.25 case is outside client prediction but within server reach. The 7.6 case is outside both.
+3. Seed an in-flight course near a neutral wall and strike before the delayed Bounce arrives. Compare an unpredicted edge strike and an in-range prediction. Capture server and both clients from one run, allowing time for final replies. Run `lune run tools/summarize-strike-trace.luau server.log client1.log client2.log`. Check outcome counts, sample coverage, rewind clamps, and reasons for missing replies or comparisons. The raw metric and presentation error use different definitions. The lettered incidents above require fresh reproduction, since the original capture had only client logs.
+
+**Verification:** repository checks and a synthetic end-to-end summary fixture. The fixture covers all four prediction/decision outcomes, overlapping IDs from two Players, a late reply, a missing decision and duplicate captures. The two-client Studio run and live trace measurements are pending because this session had no connected Studio tool.
+
+## 2026-12-06: Temporal synchronization trace review (no new playtest)
+
+**Developer-supplied client trace:** click `1796495460.536` was OutOfRange at 7.684 studs versus reach 7, with raw/drawn positions equal and zero offset/clamp; a subsequent Strike logged error 21.459 and settle peak 3.063 studs/frame. Click `1796495462.902` was Predicted at 1.306 studs; a Bounce sent 165 ms before the click was ignored as PendingStrike, and a subsequent Strike logged error 2.793 and settle peak 2.088. Apparent click-to-send/response intervals were 251/about 480 ms and 234/about 466 ms.
+
+**Limits:** there is no Correct in this excerpt, no matching server decision, and no request/striker identity on Strike messages. Acceptance of either local request is unproven; do not call them rejected strikes either. Click-to-send is not receipt age. The profile used for this excerpt was not supplied. Logged error mixes drawn position with extrapolated authoritative raw state; peaks include normal flight, so neither is an isolated synchronization metric.
+
+**Source review:** client/server reaches are currently 7/7.5, so A is outside both at the client's sampled positions. The reach gap alone cannot explain it. Rewind is silently capped at 0.2 s; exact collision state times are lost on the wire; client stepping has no cursor. Wall damage waits 0.2 s, Goal Area elimination 0.1 s. MovementGuard/ClaimCheck replaced the old 16-stud claim clamp. These are mechanisms to measure, not measured causes of this excerpt.
+
+**Recorded, awaiting approval:** the [current review and staged plan](architecture.md#temporal-synchronization-review-2026-12-06-proposed). First implement RequestId correlation and bounded diagnostics, preserving gameplay and all tolerances. Reproduce stationary edge/ricochet patterns under baseline and poor network profiles, including 150 ms latency plus 100 ms jitter each way and 0.5% loss; join both clients and server before classifying outcomes. Equal-time raw error needs explicit clock evidence and must be unavailable when that evidence is missing. Later timing, lifecycle, geometry and fairness changes are separate reviews.
+
+**Changed:** documentation only. **Not run:** new Studio reproduction, human feel, multi-client/network checks; no Studio MCP was available. No gameplay behavior or milestone completion is claimed.
+
+**Repository checks:** `selene src` (0 errors/warnings), `stylua --check src`, `rojo build default.project.json -o <scratch path>` and `git diff --check` passed. Used the Rokit-pinned executables directly because the launchers could not resolve their storage path; Selene required an unrestricted retry to obtain the Roblox API dump.
+
 ## 2026-12-05: Scripted B-1 to B-11 (0.3 step 7, partial)
 
 **Observed (Studio multiplayer playtest, 2 clients in a Breakthrough Test Match; the server script drove scratch Courts cloned from the `ServerStorage` templates, with both real Players as participants, stepping `_Step` by hand and placing the ball; not a real connection, no human feel check). "Far owner" below is Player1; the Players' UserIds are -1 and -2.**
