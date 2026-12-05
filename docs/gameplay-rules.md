@@ -188,7 +188,65 @@ Run in a two-client Studio playtest with the Test Match set to Breakthrough unle
 - **B-10:** With hits per Panel set to 2, a Panel needs two hits and looks damaged after the first. *Experimental durability check.*
 - **B-11:** With the Test Match set to Classic Defense, C-1 to C-10 still pass on the generalized rules (one Panel per Wall), and Solo Practice still passes R-1 to R-10.
 
-## Rules and acceptance tests for 0.4, FFA
+## Rules and acceptance tests for 0.4, Arenas and Match progression
+
+**Confirmed (developer, 2026-12-06):** the square FFA design below is replaced. Everything numeric here is **Experimental**. Commercial reference: fast, accessible elimination matches with persistent defensive resources and minimal downtime.
+
+**Layouts (Confirmed shape, Experimental dimensions, studs; all configurable per Layout).**
+
+| Participants | Layout | Wall width | Neutral wall width | Territory depth |
+| --- | --- | --- | --- | --- |
+| 8 | 16-sided polygon | 24 | 24 | 16 |
+| 7 | 14-sided polygon | 24 | 24 | 16 |
+| 6 | 12-sided polygon | 24 | 24 | 16 |
+| 5 | Decagon | 24 | 24 | 16 |
+| 4 | Octagon | 24 | 24 | 16 |
+| 3 | Hexagon | 24 | 24 | 12 |
+| 2 | Rectangle (24 by 48) | 24 | 48 | 16 |
+
+- For 3 to 8 Participants the Layout is a regular polygon of 2N sides alternating N Walls and N neutral walls, rotationally symmetric. Circumradius = SideLength / (2 sin(pi / SideCount)); apothem = circumradius * cos(pi / SideCount). Each Territory is a trapezoid, rear width 24 along its Wall, front width 18, with the Participant's spawn at its center. The 2-Player Layout is a rectangle with opposite Walls, rectangular Territories 16 deep each and a shared middle 16 long.
+- The generator builds all seven, **including the 2-Player rectangle** (developer, 2026-12-06), so the authored Duel and Breakthrough Courts are retired when it plays. Wall height, Ball height and collision conventions are the existing ones.
+- The Ball passes through Territory boundaries and the shared middle; a Territory boundary never reflects. Players stay inside their own Territory, a Dash included. There are no gaps in the perimeter, corners included.
+- **Dimension notes (computed).** Apothem and distance from a Territory's front edge to the center: 3 Participants 20.8 and 8.8; 4: 29.0 and 13.0; 5: 36.9 and 20.9; 6: 44.8 and 28.8; 7: 52.6 and 36.6; 8: 60.3 and 44.3. Arena width across: 41.6, 57.9, 73.9, 89.6, 105.2, 120.7. The current 1v1 Court is 40 by 80 with 60 stud Walls; the new one is 24 by 48 with 24 stud Walls. The strike radius is 6 and the Dash covers about 12, so one Player can cover most of a 24 stud Wall, and at 120 studs/s the Ball crosses the 2-Player Court in 0.4 s. Whether that is playable is a playtest question, not assumed.
+
+**Progression (Confirmed).** A Match starts at the Layout for its Participant count and goes 8, 7, 6, 5, 4, 3, 2, then a winner. A **Round** (an elimination round) starts with the Ball launched from the middle. After an elimination: the Round ends; the eliminated Participant leaves the Match; the Layout for the actual survivor count is chosen (several eliminations before the transition complete resolve to the real count); survivors get Territories in the new Layout with their relative clockwise order kept where practical and are repositioned; the Speed Tier resets; the Ball relaunches from the middle after a transition of 1 to 2 seconds, with no long Countdown. One Participant left finishes the Match. **Proposed:** the relaunch goes toward the Player credited with the elimination (random survivor if nobody is). **Open:** the arrow and slow first launch of F-11 are not in the new brief; they are kept as proposed until the developer says otherwise.
+
+**Persistent Wall HP (Confirmed).** HP belongs to the Participant's Match state, never to a wall instance or Territory index, and is never restored or recalculated by a Layout change. Breakthrough Panel state follows the same rule later; no new Breakthrough mechanics in this milestone.
+
+**Match limits (Confirmed).** The Match runs through `ArenaService`. There is no Round timer and no timer display during play; only a hard Match time limit (`MatchSeconds`) that ends a too-long Match as a draw.
+
+**Ball speed (Confirmed values, Experimental tuning).** Initial base 40 studs/s, Strike multiplier 1.5 (initial Strike 60), neutral wall bounce decay 0, initial maximum 90, absolute ceiling 120. A Strike's speed comes from the effective base speed, never from the incoming speed. Neutral wall and corner reflections keep the current speed.
+
+| Seconds into the Round | Multiplier | Base | Strike | Maximum |
+| --- | --- | --- | --- | --- |
+| 0 | 1.0 | 40 | 60 | 90 |
+| 10 | 1.1 | 44 | 66 | 99 |
+| 20 | 1.2 | 48 | 72 | 108 |
+| 30 | 1.3 | 52 | 78 | 117 |
+| 40 | 1.4 | 56 | 84 | 120 |
+
+Tiers are additive steps of the multiplier, not compounding. EffectiveMaxSpeed = min(InitialMax * multiplier, 120); EffectiveBaseSpeed = min(InitialBase * multiplier, EffectiveMax); StrikeSpeed = min(EffectiveBase * 1.5, EffectiveMax). **A Tier takes effect at the next launch or Strike (developer decision, 2026-12-06); a Ball in flight keeps its speed and direction until then.** It stops after the last Tier. Damage, Strikes and neutral bounces never reset it; only a new Round does. Tiers are server-authoritative and the client reads the same value. No speed increase depends on the survivor count. The 1v1 aim rule (minimum forward component 0.5, about 60 degrees, relative to the opposing Territory) follows the current Layout, so it applies whenever the Match is down to the 2-Player Layout; FFA aims freely.
+
+**Pacing targets (not enforced).** Eight-Player Match 90 to 150 seconds; first elimination 15 to 30 seconds; transition 1 to 2 seconds; final duel about 10 to 30 seconds. Record in [playtest-log.md](playtest-log.md): Match and Round durations, time between damaging hits, successful Strikes per Player, Speed Tiers reached, and time spent in transitions. If large arenas feel slow, try shorter neutral walls before narrower Walls; if small ones are too hard, try per-Layout speed ceilings. Neither is built yet.
+
+- **L-1:** All seven Layouts generate from config and can be previewed in Studio without the matching number of clients, showing Walls, neutral walls, Territory boundaries, spawns, normals, ids and the center.
+- **L-2:** In each polygon Layout Walls and neutral walls alternate, every Participant has an equivalent Territory, and the starts are rotationally symmetric.
+- **L-3:** No perimeter gaps (corners included) and no overlapping Territories; spawns clear the walls; the strike radius reaches the whole Wall from the spawn and the Dash stays inside the Territory.
+- **L-4:** The Ball reflects correctly off angled walls and polygon corners; the 2-Player rectangle matches the previous simulation; a Territory boundary never changes the Ball's course.
+- **L-5:** A Player cannot leave their Territory by walking or Dashing.
+- **L-6:** A Match of N starts on the N-Participant Layout, with the Ball launched from the middle.
+- **L-7:** An elimination ends the Round; within 1 to 2 seconds the survivors stand in the Layout for their count, in the same clockwise order, and the Ball relaunches.
+- **L-8:** Survivors' Wall HP is the same after the Layout change.
+- **L-9:** Two eliminations close together resolve to the real survivor count.
+- **L-10:** Down to two, the Match is on the rectangle and the 1v1 aim rule applies; in FFA there is none.
+- **L-11:** The last Participant wins; a Match past `MatchSeconds` is a draw; no timer shows during play.
+- **L-12:** Each Tier arrives once, at 10, 20, 30 and 40 seconds into a Round, and changes only the speed of later launches and Strikes; speeds follow the table; nothing exceeds 120.
+- **L-13:** Strikes never compound, neutral bounces keep speed, and damage, Strikes and bounces never reset the Tier; the next Round starts at Tier 0.
+- **L-14:** Strike and dash requests, Ball messages and predictions of a previous Round are ignored after a transition; clients hold the new geometry and Tier before the launch.
+- **L-15:** After many transitions there are no leftover walls, boundaries, connections or timers, and no stale-prediction errors under simulated latency.
+- **L-16:** The Match runs through `ArenaService`: Countdown, Rounds with intermissions, Results and return to the Lobby; eliminated Participants leave to the Lobby; Practice and the other Arena modes still work.
+
+## Rules and acceptance tests for 0.4, FFA (superseded 2026-12-06 by the section above; kept for the history of the square design)
 
 **Confirmed (2026-12-05, 0.4), neutral walls, not contraction:** in a Match of 3 or 4 Players, an eliminated Player's side becomes a neutral reflecting wall in the same Court. Survivors stay where they are and keep their Panels and hits; nothing is restored. This replaces, for 0.4, the Goal Area line's "the Arena changes with the remaining count"; contraction stays an experiment (see pacing above). **Confirmed (developer, 2026-12-05):** one Court for both modes in 0.4; Classic Defense is one Wall with 2 HP per side (the existing `ClassicDefense.Lives`), Breakthrough is three Panels with 1 HP each. **Proposed:** a direction arrow shows the ball's launch direction before each launch and relaunch, and the first launch is slow; the Court is a square of about 60 studs a side; after an elimination with two or more left the ball relaunches from the center after the usual delay; an eliminated Player stays as a spectator who cannot strike; there is no aim cone with more than two Territories. **Experimental:** the three-player layout (first candidate: the square with one neutral side from the start). Credit is as above: the last eligible opposing striker still in the Match.
 
@@ -255,6 +313,8 @@ Roblox's [Studio Network Simulator](https://create.roblox.com/docs/studio/testin
 Within the approved age/position/epoch budget and away from commit barriers, the deterministic harness must have zero unexplained predicted-hit rejections. Every admitted request resolves once, all rejections are classified, and stale/incompatible traffic mutates no authoritative ball or committed outcome. Beyond the budget, expect explicit refusals and bounded reconciliation. Track correction percentiles rather than promising zero visual error under jitter or unknown opposing input.
 
 ## Match pacing and arena contraction (experimental targets, recorded 2026-12-05)
+
+**Update 2026-12-06:** contraction and the pacing targets are now milestone 0.4 and are specified in the Arenas and Match progression section above, which wins wherever the two differ (Layout dimensions, transition 1 to 2 seconds, Speed Tiers per Round).
 
 Recorded from the developer's design notes. **Nothing here is built and none of it is in the current milestone** (0.2 is a 1v1 with no contraction); it is for the FFA milestone (0.4) and later. Every number is **Experimental**.
 

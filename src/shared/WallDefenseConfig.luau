@@ -15,6 +15,8 @@ export type CameraShakeProfile = {
 	DurationSeconds: number,
 }
 
+local ArenaLayout = require(script.Parent.ArenaLayout)
+
 export type TestMatchMode = "ClassicDefense" | "Breakthrough"
 
 export type WallDefenseConfig = {
@@ -145,6 +147,19 @@ export type WallDefenseConfig = {
 		-- Hits each Panel takes before it breaks; above 1 is experimental
 		HitsPerPanel: number,
 	},
+	-- The Layouts a Match contracts through (see ArenaLayout)
+	Arena: {
+		-- Shared by every Layout's Walls and neutral walls
+		WallHeightStuds: number,
+		WallThicknessStuds: number,
+		-- One per Participant count, from 2 up in order with none missing
+		Layouts: { ArenaLayout.LayoutConfig },
+	},
+	LayoutPreview: {
+		-- Studio-only: builds every Layout side by side in the Workspace, so
+		-- they can be inspected without the matching number of clients
+		Enabled: boolean,
+	},
 	Practice: {
 		-- Studio-only Solo Practice harness; false keeps the Lobby as the spawn
 		Enabled: boolean,
@@ -255,6 +270,71 @@ local Module: WallDefenseConfig = {
 	},
 	Breakthrough = {
 		HitsPerPanel = 1,
+	},
+	Arena = {
+		WallHeightStuds = 12,
+		WallThicknessStuds = 2,
+		Layouts = {
+			{
+				Participants = 2,
+				Shape = "Rectangle",
+				WallWidth = 24,
+				NeutralWallWidth = 48,
+				TerritoryDepth = 16,
+				TerritoryFrontWidth = 24,
+			},
+			{
+				Participants = 3,
+				Shape = "Polygon",
+				WallWidth = 24,
+				NeutralWallWidth = 24,
+				TerritoryDepth = 12,
+				TerritoryFrontWidth = 18,
+			},
+			{
+				Participants = 4,
+				Shape = "Polygon",
+				WallWidth = 24,
+				NeutralWallWidth = 24,
+				TerritoryDepth = 16,
+				TerritoryFrontWidth = 18,
+			},
+			{
+				Participants = 5,
+				Shape = "Polygon",
+				WallWidth = 24,
+				NeutralWallWidth = 24,
+				TerritoryDepth = 16,
+				TerritoryFrontWidth = 18,
+			},
+			{
+				Participants = 6,
+				Shape = "Polygon",
+				WallWidth = 24,
+				NeutralWallWidth = 24,
+				TerritoryDepth = 16,
+				TerritoryFrontWidth = 18,
+			},
+			{
+				Participants = 7,
+				Shape = "Polygon",
+				WallWidth = 24,
+				NeutralWallWidth = 24,
+				TerritoryDepth = 16,
+				TerritoryFrontWidth = 18,
+			},
+			{
+				Participants = 8,
+				Shape = "Polygon",
+				WallWidth = 24,
+				NeutralWallWidth = 24,
+				TerritoryDepth = 16,
+				TerritoryFrontWidth = 18,
+			},
+		},
+	},
+	LayoutPreview = {
+		Enabled = true,
 	},
 	Practice = {
 		Enabled = true,
@@ -368,6 +448,15 @@ requirePositive(Module.Movement.ReplicationGraceSeconds, "Movement ReplicationGr
 requirePositive(Module.Movement.SettleSeconds, "Movement SettleSeconds")
 requirePositive(Module.Movement.BoundsMarginStuds, "Movement BoundsMarginStuds")
 requirePositive(Module.Simulation.StepSeconds, "Simulation StepSeconds")
+requirePositive(Module.Arena.WallHeightStuds, "Arena WallHeightStuds")
+requirePositive(Module.Arena.WallThicknessStuds, "Arena WallThicknessStuds")
+for index, layoutConfig in Module.Arena.Layouts do
+	-- Generating validates the Layout, so a bad number fails at load
+	ArenaLayout.generate(layoutConfig)
+	if layoutConfig.Participants ~= index + 1 then
+		error(`Wall Defense Arena Layouts[{index}] must be for {index + 1} Participants`)
+	end
+end
 if Module.TestMatch.Players ~= 2 and Module.TestMatch.Players ~= 3 and Module.TestMatch.Players ~= 4 then
 	error(`Wall Defense TestMatch Players must be 2, 3 or 4, got {Module.TestMatch.Players}`)
 end

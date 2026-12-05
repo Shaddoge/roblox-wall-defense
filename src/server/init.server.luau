@@ -1,5 +1,6 @@
 --!strict
 
+local ArenaPreview = require(script.ArenaPreview)
 local ArenaService = require(script.ArenaService)
 local CourtBallService = require(script.CourtBallService)
 local DashService = require(script.DashService)
@@ -54,6 +55,7 @@ local services: { Service } = {
 	QueueService,
 	FreeBattleService,
 	ArenaService,
+	ArenaPreview,
 	MatchmakingService,
 	GoalFeedService,
 	LeaderboardService,

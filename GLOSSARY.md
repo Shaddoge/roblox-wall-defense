@@ -33,7 +33,7 @@ A finite competitive contest inside a Session, with an Outcome. It is either one
 _Avoid_: Game, fight
 
 **Round**:
-An optional subdivision of a Match with its own start, end and reset rules.
+An optional subdivision of a Match with its own start, end and reset rules. In Wall Defense it is an **elimination round**: it starts with the Ball launched from the middle of the Court and ends when a Participant is eliminated. It resets the Speed Tier.
 _Avoid_: Stage, wave
 
 **Map Cycle**:
@@ -112,6 +112,22 @@ _Avoid_: Arena (for the space), map, pitch
 A Court for two Participants, with one Territory at each end, a midline between them and a Wall on each end wall.
 _Avoid_: 1v1 map
 
+**Layout**:
+The shape and dimensions of a Court for a number of Participants, from 2 to 8: a rectangle for 2, otherwise a regular polygon of twice that many sides, alternating Walls and neutral walls. When a Participant is eliminated the Match changes to the Layout for the survivors.
+_Avoid_: Map, arena size
+
+**Neutral wall**:
+A side of a Layout that belongs to nobody and always reflects the Ball.
+_Avoid_: Closed wall
+
+**Seat**:
+A numbered position in a Layout, from 1, with one Wall and one Territory. Seat 1 is the +Z side and seats run clockwise seen from above. A Seat belongs to the Layout, not to a Participant: a Participant's Wall HP stays with them when the Layout changes and they take a new Seat.
+_Avoid_: Slot, side (a side is any Wall or neutral wall)
+
+**Speed Tier**:
+A step of the Ball's speed within a Round, raised at set times after the Round begins and reset when the next Round begins. A Tier changes the speed of later launches and Strikes, never a Ball already in flight.
+_Avoid_: Level, acceleration
+
 **Territory**:
 The defended area of one Participant on a Court, holding their Wall and their spawn.
 _Avoid_: Zone, base, goal
@@ -158,7 +174,7 @@ _Avoid_: Rubber-band, rollback
 
 **Rally**:
 One unbroken exchange of the Ball between a Court's resets.
-_Avoid_: Round (a Round is a Match subdivision, and Wall Defense Matches have none)
+_Avoid_: Round (a Wall Defense Round is the stretch between eliminations; a Rally is only one exchange between Ball resets)
 
 **Classic Defense**:
 The Arena Mode where each Wall has Lives.

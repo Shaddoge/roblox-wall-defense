@@ -30,18 +30,18 @@ Mechanics and acceptance tests are in [gameplay-rules.md](gameplay-rules.md). De
   - [x] 5. Test Match mode in config.
   - [x] 6. Feedback: per-Panel hit flash, broken Panel, Danger Zone strip.
   - [x] 7. Two-client Studio playtest of B-1 to B-11.
-- [ ] **0.4 — FFA ← current.** Four-player validation, then three-player fairness and layout; survivors keep state and eliminated walls become neutral. Acceptance tests F-1 to F-11 in [gameplay-rules.md](gameplay-rules.md); plan in [architecture.md](architecture.md#ffa-04-approved-plan-2026-12-05). One step per review:
-  - [x] 1. Plan, decisions and acceptance tests in the docs.
-  - [x] 2. Ball rule: N sides in `BallSimulation`.
-  - [x] 3. One four-side FFA Court model for both modes (one Wall with 2 HP, or three Panels with 1 HP) and `CloseTerritory` in `Court`.
-  - [x] 4. `DefenseRules` for 3 to 4 Participants: closing the eliminated side, relaunch, credit.
-  - [x] 5. Test Match Player count in config; eliminated Players kept out of play.
-  - [ ] 6. Feedback for N sides, including the launch direction arrow and slow first launch.
-  - [ ] 7. Four-player Studio playtest of F-1 to F-9.
-  - [ ] 8. Three-player layout and fairness (F-10).
-- [ ] **0.5 — Experimental mechanics.** Evaluate parry, empowered strike, ball speed changes and mobile aiming.
-- [ ] **0.6 — Scaling.** Validate 5 to 8 Participants and alternate geometry; tune pacing and readability.
-- [ ] **0.7 — Arena integration.** Register the real modes, queue and Rewards; practice while queued; Free Battle design; disconnect and requeue; repeated and isolated Sewdssions. Also: site the Arena near the Lobby with spectator walls, opaque low and half transparent high (see [gameplay-rules.md](docs/gameplay-rules.md#future-arena-spectator-view-2026-12-05-for-07)).
+- [ ] **0.4 — Arenas and Match progression ← current.** Replaces the square FFA design (developer decision, 2026-12-06): a configurable Layout for 2 to 8 Participants (rectangle, then regular polygons with alternating Walls and neutral walls), a Match that contracts through the Layouts as Participants are eliminated with Wall HP kept, Speed Tiers per Round, all running through `ArenaService` as a Wall Defense mode. Acceptance tests L-1 to L-16 in [gameplay-rules.md](gameplay-rules.md); plan in [architecture.md](architecture.md#arenas-and-match-progression-04-approved-plan-2026-12-06). One step per review:
+  - [x] 1. Square FFA plan and ball rule, Court and rules for 3 to 4 Participants, Test Match Player count (committed as `8c0ba86`; the neutral-wall closing, relaunch and spectator parts are replaced by the steps below).
+  - [x] 2. Layout config and `ArenaLayout` generator for all seven Layouts, with a Studio-only preview and a throwaway Lune validation. No gameplay. (Not yet looked at in Studio: see the step 2 record in [architecture.md](architecture.md#step-2-record-layout-generator-and-preview).)
+  - [x] 3. Polygon ball rule in `BallSimulation` (any number of sides, arbitrary normals); the 2-Player rectangle is a 4-gon and must match the current simulation. (Beside the rectangle rule, which step 4 removes; see the step 3 record in [architecture.md](architecture.md#step-3-record-polygon-ball-rule).)
+  - [ ] 4. `Court` built from a Layout: generated walls and floor, trapezoid and rectangular Territories, containment and dash, client geometry and per-side feedback.
+  - [ ] 5. `ArenaService` integration: the narrow hooks, a Wall Defense mode, Studio auto-start; a 2-Player Match played end to end through it.
+  - [ ] 6. Contraction from 8 down to 2: Layout swap during the intermission, persistent Wall HP, clockwise seating, stale-state invalidation.
+  - [ ] 7. Speed Tiers: config, `BallSpeedTiers`, absolute ceiling, applied from the next launch or Strike, reset each Round.
+  - [ ] 8. Latency validation, pacing log and tuning.
+- [ ] **0.5 — Experimental mechanics.** Evaluate parry, empowered strike and mobile aiming (ball speed tiers moved to 0.4).
+- [ ] **0.6 — Scaling.** Tune pacing and readability at 5 to 8 Participants and evaluate alternate geometry (the 5 to 8 Layouts themselves are built in 0.4).
+- [ ] **0.7 — Arena integration.** The Wall Defense mode, its `ArenaService` hooks and the Studio auto-start are built in 0.4. Remaining: register the real modes, queue and Rewards; practice while queued; Free Battle design; disconnect and requeue; repeated and isolated Sewdssions. Also: site the Arena near the Lobby with spectator walls, opaque low and half transparent high (see [gameplay-rules.md](docs/gameplay-rules.md#future-arena-spectator-view-2026-12-05-for-07)).
 - [ ] **0.8+ — Presentation and playtesting.** Custom R15 animations, Power Paddle and Energy Ball assets, Cosmetic presentation, onboarding and commercial validation.
 
 ## Deferred
