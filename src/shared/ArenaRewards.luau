@@ -14,7 +14,7 @@ export type Rewards = {
 	CompletionCoins: number,
 	-- Added for each member of the winning Team
 	WinCoins: number,
-	-- Per credited KO
+	-- Per credited Goal
 	KoCoins: number,
 	-- Per credited assist, for modes that define assists
 	AssistCoins: number,

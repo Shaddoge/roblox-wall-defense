@@ -1,10 +1,10 @@
 --!strict
 
 --[[
-	Replaces Roblox's player list with one that shows saved Wins and KOs. It
+	Replaces Roblox's player list with one that shows saved Wins and Goals. It
 	sits in the top right like the default. A player icon button in the top
 	bar, or Tab, shows and hides the whole list, and it starts hidden on touch
-	devices as Roblox's does. The KO feed reads its height to sit just below
+	devices as Roblox's does. The Goal feed reads its height to sit just below
 	it.
 ]]
 
@@ -40,7 +40,7 @@ type Column = {
 -- In display order; rows sort by the first column, then the next
 local COLUMNS: { Column } = {
 	{ Label = "Wins", Attribute = PlayerAttributes.Wins },
-	{ Label = "KOs", Attribute = PlayerAttributes.Kos },
+	{ Label = "Goals", Attribute = PlayerAttributes.Goals },
 }
 
 local Module = {

@@ -5,7 +5,7 @@
     "ModelStreamingMode": "Atomic"
   },
   "attributes": {
-    "LeaderboardStat": "Kos"
+    "LeaderboardStat": "Goals"
   },
   "children": [
     {

@@ -32,7 +32,7 @@ To add a station, copy one of the `src/world/GachaStation*.model.json` files, gi
 
 ## Leaderboard board
 
-Tag: `LeaderboardBoard` (in `src/shared/LeaderboardBoard.luau`), with a string attribute `LeaderboardStat` naming a Stat in `LeaderboardState`: `SoloWins`, `TeamWins`, `WinStreak` or `Kos`. Several boards may show the same Stat.
+Tag: `LeaderboardBoard` (in `src/shared/LeaderboardBoard.luau`), with a string attribute `LeaderboardStat` naming a Stat in `LeaderboardState`: `SoloWins`, `TeamWins`, `WinStreak` or `Goals`. Several boards may show the same Stat.
 
 | Child | Type | Contract |
 | --- | --- | --- |

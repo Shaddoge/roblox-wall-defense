@@ -9,7 +9,7 @@
 	where the server gets them from never reaches a board.
 ]]
 
-export type Stat = "SoloWins" | "TeamWins" | "WinStreak" | "Kos"
+export type Stat = "SoloWins" | "TeamWins" | "WinStreak" | "Goals"
 
 export type Period = "AllTime" | "Weekly"
 
@@ -40,7 +40,7 @@ local STATS: { StatInfo } = {
 	{ Id = "SoloWins", DisplayName = "Solo Wins", TitleName = "Champion" },
 	{ Id = "TeamWins", DisplayName = "Team Wins", TitleName = "Team Champion" },
 	{ Id = "WinStreak", DisplayName = "Win Streak", TitleName = "Streak Master" },
-	{ Id = "Kos", DisplayName = "KOs", TitleName = "Slayer" },
+	{ Id = "Goals", DisplayName = "Goals", TitleName = "Breaker" },
 }
 
 -- The first is what a board shows until the Player clicks the other tab

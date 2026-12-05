@@ -34,10 +34,10 @@ export type Stats = {
 	SoloWins: number,
 	TeamWins: number,
 	WinStreak: number,
-	Kos: number,
+	Goals: number,
 }
 
-export type StatName = "SoloWins" | "TeamWins" | "WinStreak" | "Kos"
+export type StatName = "SoloWins" | "TeamWins" | "WinStreak" | "Goals"
 
 export type ProfileData = {
 	Stats: Stats,
@@ -76,7 +76,7 @@ local EMPTY_STATS: Stats = {
 	SoloWins = 0,
 	TeamWins = 0,
 	WinStreak = 0,
-	Kos = 0,
+	Goals = 0,
 }
 
 local TEMPLATE: ProfileData = {
@@ -137,7 +137,7 @@ local function publishStats(player: Player, stats: Stats)
 	player:SetAttribute(PlayerAttributes.SoloWins, stats.SoloWins)
 	player:SetAttribute(PlayerAttributes.TeamWins, stats.TeamWins)
 	player:SetAttribute(PlayerAttributes.WinStreak, stats.WinStreak)
-	player:SetAttribute(PlayerAttributes.Kos, stats.Kos)
+	player:SetAttribute(PlayerAttributes.Goals, stats.Goals)
 end
 
 -- What other Players see of each other's equipment; nil when nothing is

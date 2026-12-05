@@ -14,8 +14,9 @@ function Module.owner(territoryId: string): string
 	return `Owner{territoryId}`
 end
 
--- Set once the Territory's owner is eliminated: the UserId of whoever struck
--- the ball last (the owner's own for self-damage), or 0 if nobody did
+-- Set once the Territory's owner is eliminated: the UserId of the Player
+-- credited with the goal, or 0 for a self goal (the owner struck last, or
+-- nobody did, and there is more than one opponent)
 function Module.scorer(territoryId: string): string
 	return `Scorer{territoryId}`
 end

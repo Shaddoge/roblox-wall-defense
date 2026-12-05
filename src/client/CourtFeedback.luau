@@ -42,7 +42,12 @@ export type CourtFeedback = typeof(setmetatable(
 		_Bounds: BallSimulation.Bounds,
 		_Parent: Instance,
 		_Panels: { [WallId]: Panel? },
+		_BannerGui: ScreenGui,
 		_Banner: TextLabel,
+		_BannerScale: UIScale,
+		_BannerShown: boolean,
+		-- The tweens of the banner's current appear or disappear
+		_BannerTweens: { Tween },
 		_Trove: Trove.Trove,
 	},
 	Module
@@ -61,8 +66,12 @@ local NAME_SIZE = UDim2.fromOffset(220, 20)
 local NAME_TEXT_SIZE = 14
 local OWN_COLOR = Color3.fromRGB(90, 220, 130)
 local OPPONENT_COLOR = Color3.fromRGB(255, 110, 110)
-local BANNER_TEXT_SIZE = 64
+local BANNER_TEXT_SIZE = 40
 local BANNER_COLOR = Color3.fromRGB(255, 110, 110)
+local BANNER_START_SCALE = 0.7
+local BANNER_END_SCALE = 0.9
+local BANNER_IN_INFO = TweenInfo.new(0.35, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
+local BANNER_OUT_INFO = TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 
 local player = Players.LocalPlayer
 
@@ -146,8 +155,51 @@ local function updatePanel(self: CourtFeedback, wall: WallId, owner: number)
 	shown.Name.TextColor3 = if isOwn then OWN_COLOR else OPPONENT_COLOR
 end
 
+local function cancelBannerTweens(self: CourtFeedback)
+	for _, tween in self._BannerTweens do
+		tween:Cancel()
+	end
+	table.clear(self._BannerTweens)
+end
+
+-- Eases the banner's scale and opacity in or out; `onHidden` runs once it is gone
+local function playBanner(self: CourtFeedback, isShown: boolean, onHidden: (() -> ())?)
+	cancelBannerTweens(self)
+	self._BannerShown = isShown
+	local label = self._Banner
+	local scale = self._BannerScale
+
+	if isShown then
+		label.Visible = true
+		scale.Scale = BANNER_START_SCALE
+		label.TextTransparency = 1
+		label.TextStrokeTransparency = 1
+	end
+
+	local info = if isShown then BANNER_IN_INFO else BANNER_OUT_INFO
+	local opacity = if isShown then 0 else 1
+	local labelTween = TweenService:Create(label, info, {
+		TextTransparency = opacity,
+		TextStrokeTransparency = opacity,
+	})
+	local scaleTween = TweenService:Create(scale, info, { Scale = if isShown then 1 else BANNER_END_SCALE })
+	self._BannerTweens = { labelTween, scaleTween }
+
+	labelTween.Completed:Connect(function(state: Enum.PlaybackState)
+		if state ~= Enum.PlaybackState.Completed or isShown then
+			return
+		end
+		label.Visible = false
+		if onHidden ~= nil then
+			onHidden()
+		end
+	end)
+	labelTween:Play()
+	scaleTween:Play()
+end
+
 local function updateBanner(self: CourtFeedback)
-	-- Only the Player who was scored on sees it; the KO feed tells everyone else
+	-- Only the Player who was scored on sees it; the Goal feed tells everyone else
 	local scorerId: unknown = nil
 	for _, wall in WALL_IDS do
 		if self._Model:GetAttribute(CourtAttributes.owner(wall)) == player.UserId then
@@ -155,18 +207,22 @@ local function updateBanner(self: CourtFeedback)
 		end
 	end
 	if typeof(scorerId) ~= "number" then
-		self._Banner.Visible = false
+		if self._BannerShown then
+			playBanner(self, false, nil)
+		end
 		return
 	end
 
 	local scorer = Players:GetPlayerByUserId(scorerId)
-	-- 0 means nobody struck the ball, which reads as self-damage too
+	-- 0 means nobody is credited
 	if scorerId == player.UserId or scorerId == 0 then
-		self._Banner.Text = "SELF-DAMAGE"
+		self._Banner.Text = "SELF GOAL"
 	else
 		self._Banner.Text = `{if scorer then scorer.DisplayName else "OPPONENT"} SCORED ON YOU`
 	end
-	self._Banner.Visible = true
+	if not self._BannerShown then
+		playBanner(self, true, nil)
+	end
 end
 
 local function refresh(self: CourtFeedback)
@@ -179,8 +235,8 @@ local function refresh(self: CourtFeedback)
 	updateBanner(self)
 end
 
-local function createBanner(trove: Trove.Trove): TextLabel
-	local gui = trove:Add(Instance.new("ScreenGui"))
+local function createBanner(): (ScreenGui, TextLabel, UIScale)
+	local gui = Instance.new("ScreenGui")
 	gui.Name = "CourtResult"
 	gui.ResetOnSpawn = false
 	gui.IgnoreGuiInset = true
@@ -188,8 +244,8 @@ local function createBanner(trove: Trove.Trove): TextLabel
 
 	local banner = Instance.new("TextLabel")
 	banner.AnchorPoint = Vector2.new(0.5, 0.5)
-	banner.Position = UDim2.fromScale(0.5, 0.3)
-	banner.Size = UDim2.fromScale(0.8, 0.15)
+	banner.Position = UDim2.fromScale(0.5, 0.25)
+	banner.Size = UDim2.fromScale(0.6, 0.08)
 	banner.BackgroundTransparency = 1
 	banner.FontFace = Font.fromEnum(Enum.Font.GothamBlack)
 	banner.TextSize = BANNER_TEXT_SIZE
@@ -203,8 +259,11 @@ local function createBanner(trove: Trove.Trove): TextLabel
 	limit.MaxTextSize = BANNER_TEXT_SIZE
 	limit.Parent = banner
 
+	local scale = Instance.new("UIScale")
+	scale.Parent = banner
+
 	gui.Parent = player:WaitForChild("PlayerGui")
-	return banner
+	return gui, banner, scale
 end
 
 --[[
@@ -220,6 +279,7 @@ function Module.new(
 	bounds: BallSimulation.Bounds
 ): CourtFeedback
 	local trove = Trove.new()
+	local bannerGui, banner, bannerScale = createBanner()
 	local self = setmetatable({
 		_Model = model,
 		_Frame = frame,
@@ -228,7 +288,11 @@ function Module.new(
 		_Bounds = table.clone(bounds),
 		_Parent = parent,
 		_Panels = {},
-		_Banner = createBanner(trove),
+		_BannerGui = bannerGui,
+		_Banner = banner,
+		_BannerScale = bannerScale,
+		_BannerShown = false,
+		_BannerTweens = {},
 		_Trove = trove,
 	}, Module)
 
@@ -274,6 +338,17 @@ function Module.Destroy(self: CourtFeedback)
 		end
 	end
 	self._Trove:Destroy()
+
+	-- Outlives the rest so the banner can ease out instead of vanishing
+	local gui = self._BannerGui
+	if self._BannerShown then
+		playBanner(self, false, function()
+			gui:Destroy()
+		end)
+	else
+		cancelBannerTweens(self)
+		gui:Destroy()
+	end
 end
 
 return Module

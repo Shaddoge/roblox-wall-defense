@@ -10,7 +10,7 @@
 	in GachaConfig lists which of these items it can grant.
 ]]
 
-export type Slot = "EquipmentSkin" | "ProjectileSkin" | "Trail" | "KoEffect" | "WinEffect"
+export type Slot = "EquipmentSkin" | "ProjectileSkin" | "Trail" | "GoalEffect" | "WinEffect"
 
 export type Rarity = "Common" | "Rare" | "Epic" | "Legendary"
 
@@ -40,7 +40,7 @@ local SLOTS: { SlotInfo } = {
 	{ Id = "EquipmentSkin", DisplayName = "Equipment Skin" },
 	{ Id = "ProjectileSkin", DisplayName = "Projectile Skin" },
 	{ Id = "Trail", DisplayName = "Trail" },
-	{ Id = "KoEffect", DisplayName = "KO Effect" },
+	{ Id = "GoalEffect", DisplayName = "Goal Effect" },
 	{ Id = "WinEffect", DisplayName = "Win Effect" },
 }
 
@@ -104,23 +104,23 @@ local COSMETICS: { Cosmetic } = {
 
 	{ Id = "Trail.Rainbow", DisplayName = "Rainbow Trail", Slot = "Trail", Rarity = "Legendary" },
 
-	-- KO Effects
+	-- Goal Effects
 
-	{ Id = "KoEffect.Poof", DisplayName = "Poof", Slot = "KoEffect", Rarity = "Common" },
-	{ Id = "KoEffect.WaterSplash", DisplayName = "Water Splash", Slot = "KoEffect", Rarity = "Common" },
-	{ Id = "KoEffect.Smoke", DisplayName = "Smoke", Slot = "KoEffect", Rarity = "Common" },
-	{ Id = "KoEffect.InkSplash", DisplayName = "Ink Splash", Slot = "KoEffect", Rarity = "Common" },
+	{ Id = "GoalEffect.Poof", DisplayName = "Poof", Slot = "GoalEffect", Rarity = "Common" },
+	{ Id = "GoalEffect.WaterSplash", DisplayName = "Water Splash", Slot = "GoalEffect", Rarity = "Common" },
+	{ Id = "GoalEffect.Smoke", DisplayName = "Smoke", Slot = "GoalEffect", Rarity = "Common" },
+	{ Id = "GoalEffect.InkSplash", DisplayName = "Ink Splash", Slot = "GoalEffect", Rarity = "Common" },
 
-	{ Id = "KoEffect.Lightning", DisplayName = "Lightning", Slot = "KoEffect", Rarity = "Rare" },
-	{ Id = "KoEffect.FireBurst", DisplayName = "Fire Burst", Slot = "KoEffect", Rarity = "Rare" },
-	{ Id = "KoEffect.IceShatter", DisplayName = "Ice Shatter", Slot = "KoEffect", Rarity = "Rare" },
-	{ Id = "KoEffect.Hearts", DisplayName = "Hearts", Slot = "KoEffect", Rarity = "Rare" },
+	{ Id = "GoalEffect.Lightning", DisplayName = "Lightning", Slot = "GoalEffect", Rarity = "Rare" },
+	{ Id = "GoalEffect.FireBurst", DisplayName = "Fire Burst", Slot = "GoalEffect", Rarity = "Rare" },
+	{ Id = "GoalEffect.IceShatter", DisplayName = "Ice Shatter", Slot = "GoalEffect", Rarity = "Rare" },
+	{ Id = "GoalEffect.Hearts", DisplayName = "Hearts", Slot = "GoalEffect", Rarity = "Rare" },
 
-	{ Id = "KoEffect.Disintegrate", DisplayName = "Disintegrate", Slot = "KoEffect", Rarity = "Epic" },
-	{ Id = "KoEffect.Meteor", DisplayName = "Meteor", Slot = "KoEffect", Rarity = "Epic" },
-	{ Id = "KoEffect.PixelBurst", DisplayName = "Pixel Burst", Slot = "KoEffect", Rarity = "Epic" },
+	{ Id = "GoalEffect.Disintegrate", DisplayName = "Disintegrate", Slot = "GoalEffect", Rarity = "Epic" },
+	{ Id = "GoalEffect.Meteor", DisplayName = "Meteor", Slot = "GoalEffect", Rarity = "Epic" },
+	{ Id = "GoalEffect.PixelBurst", DisplayName = "Pixel Burst", Slot = "GoalEffect", Rarity = "Epic" },
 
-	{ Id = "KoEffect.BlackHole", DisplayName = "Black Hole", Slot = "KoEffect", Rarity = "Legendary" },
+	{ Id = "GoalEffect.BlackHole", DisplayName = "Black Hole", Slot = "GoalEffect", Rarity = "Legendary" },
 
 	-- Win Effects
 

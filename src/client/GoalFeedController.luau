@@ -1,9 +1,9 @@
 --!strict
 
 --[[
-	Draws the KO feed in the top right, Counter-Strike style: one row per
+	Draws the Goal feed in the top right, Counter-Strike style: one row per
 	elimination that slides in, stays a few seconds and slides out. A row
-	outlines in red when the local Player credited the KO.
+	outlines in red when the local Player credited the Goal.
 ]]
 
 local Players = game:GetService("Players")
@@ -26,12 +26,15 @@ local ROW_ANIMATION_SECONDS = 0.15
 local TEXT_SIZE = 18
 local ROW_COLOR = Color3.fromRGB(0, 0, 0)
 local VICTIM_COLOR = Color3.fromRGB(255, 152, 154)
-local OWN_KO_COLOR = Color3.fromRGB(255, 4, 4)
+local OWN_GOAL_COLOR = Color3.fromRGB(255, 4, 4)
+local WALL_COLOR = Color3.fromRGB(225, 225, 225)
+local ICON_WIDTH = 32
+local ICON_HEIGHT = 23
 
 type Row = {
 	KillerName: string?,
 	VictimName: string,
-	KillerKos: number,
+	KillerGoals: number,
 	IsOwnKo: boolean,
 	IsShown: Fusion.Value<boolean>,
 }
@@ -53,6 +56,38 @@ local function createLabel(scope: Fusion.Scope<typeof(Fusion)>, text: string, co
 	})
 end
 
+-- A flat ball breaking through a Wall, built from frames so it needs no asset
+local function createGoalIcon(scope: Fusion.Scope<typeof(Fusion)>, order: number)
+	local function piece(position: UDim2, size: UDim2, color: Color3, isRound: boolean)
+		return scope:New("Frame")({
+			Position = position,
+			Size = size,
+			BackgroundColor3 = color,
+			BorderSizePixel = 0,
+			[Children] = {
+				scope:New("UICorner")({
+					CornerRadius = if isRound then UDim.new(0.5, 0) else UDim.new(0, 2),
+				}),
+			},
+		})
+	end
+
+	return scope:New("Frame")({
+		LayoutOrder = order,
+		Size = UDim2.fromOffset(ICON_WIDTH, ICON_HEIGHT),
+		BackgroundTransparency = 1,
+
+		[Children] = {
+			piece(UDim2.fromOffset(0, 10), UDim2.fromOffset(9, 3), OWN_GOAL_COLOR, false),
+			piece(UDim2.fromOffset(12, 0), UDim2.fromOffset(6, 9), WALL_COLOR, false),
+			piece(UDim2.fromOffset(12, 14), UDim2.fromOffset(6, 9), WALL_COLOR, false),
+			piece(UDim2.fromOffset(20, 1), UDim2.fromOffset(3, 3), WALL_COLOR, false),
+			piece(UDim2.fromOffset(21, 19), UDim2.fromOffset(3, 3), WALL_COLOR, false),
+			piece(UDim2.fromOffset(18, 5), UDim2.fromOffset(13, 13), OWN_GOAL_COLOR, true),
+		},
+	})
+end
+
 local function createRow(_use: Fusion.Use, scope: Fusion.Scope<typeof(Fusion)>, row: Row)
 	-- Opens from nothing and closes back to it, so the list below slides with it
 	local height = scope:Tween(
@@ -66,10 +101,10 @@ local function createRow(_use: Fusion.Use, scope: Fusion.Scope<typeof(Fusion)>, 
 	local killerName = row.KillerName
 	if killerName ~= nil then
 		table.insert(labels, createLabel(scope, killerName, Color3.new(1, 1, 1), 1))
-		table.insert(labels, createLabel(scope, "KO", OWN_KO_COLOR, 2))
+		table.insert(labels, createGoalIcon(scope, 2))
 		table.insert(labels, createLabel(scope, row.VictimName, VICTIM_COLOR, 3))
-		if row.KillerKos > 1 then
-			table.insert(labels, createLabel(scope, `{row.KillerKos}x`, Color3.new(1, 1, 1), 4))
+		if row.KillerGoals > 1 then
+			table.insert(labels, createLabel(scope, `{row.KillerGoals}x`, Color3.new(1, 1, 1), 4))
 		end
 	else
 		table.insert(labels, createLabel(scope, row.VictimName, VICTIM_COLOR, 1))
@@ -93,7 +128,7 @@ local function createRow(_use: Fusion.Use, scope: Fusion.Scope<typeof(Fusion)>, 
 			}),
 			scope:New("UIStroke")({
 				ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
-				Color = OWN_KO_COLOR,
+				Color = OWN_GOAL_COLOR,
 				Thickness = 2,
 				Enabled = row.IsOwnKo,
 			}),
@@ -109,7 +144,7 @@ local function createRow(_use: Fusion.Use, scope: Fusion.Scope<typeof(Fusion)>, 
 end
 
 local function buildFeedAsync()
-	local knockoutFeed = ReplicatedStorage.Shared:WaitForChild("Remotes"):WaitForChild("KnockoutFeed") :: RemoteEvent
+	local goalFeed = ReplicatedStorage.Shared:WaitForChild("Remotes"):WaitForChild("GoalFeed") :: RemoteEvent
 	local playerGui = player:WaitForChild("PlayerGui")
 
 	local scope = Fusion.scoped(Fusion)
@@ -152,8 +187,8 @@ local function buildFeedAsync()
 
 	table.insert(
 		scope,
-		knockoutFeed.OnClientEvent:Connect(
-			function(victimName: unknown, killerName: unknown, killerUserId: unknown, killerKos: unknown)
+		goalFeed.OnClientEvent:Connect(
+			function(victimName: unknown, killerName: unknown, killerUserId: unknown, killerGoals: unknown)
 				if typeof(victimName) ~= "string" then
 					return
 				end
@@ -161,7 +196,7 @@ local function buildFeedAsync()
 				local row: Row = {
 					KillerName = if typeof(killerName) == "string" then killerName else nil,
 					VictimName = victimName,
-					KillerKos = if typeof(killerKos) == "number" then killerKos else 0,
+					KillerGoals = if typeof(killerGoals) == "number" then killerGoals else 0,
 					IsOwnKo = typeof(killerUserId) == "number" and killerUserId == player.UserId,
 					IsShown = scope:Value(true),
 				}
@@ -171,7 +206,7 @@ local function buildFeedAsync()
 	)
 
 	scope:New("ScreenGui")({
-		Name = "KnockoutFeed",
+		Name = "GoalFeed",
 		ResetOnSpawn = false,
 		ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets,
 		Parent = playerGui,

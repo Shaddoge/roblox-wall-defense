@@ -100,7 +100,7 @@ local function buildHudAsync()
 		[Children] = scope:New("Frame")({
 			Name = "Buttons",
 			-- Left edge, middle height: clear of the thumb corners, and the top
-			-- strip stays free for Session events such as KOs and countdowns.
+			-- strip stays free for Session events such as Goals and countdowns.
 			-- Bottom edge just above the Auto Queue toggle, which starts at
 			-- middle height in the same column.
 			AnchorPoint = Vector2.new(0, 1),

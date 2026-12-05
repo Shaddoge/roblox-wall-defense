@@ -63,7 +63,7 @@ local Module = {
 	-- Fires with the new speed level at each of the mode's speed-up checkpoints
 	SpeedUp = Signal.new() :: Signal.Signal<number>,
 	-- Fires when a Participant is eliminated, with the Participant who credited
-	-- the KO (if any) and how many KOs that Participant has this Match
+	-- the Goal (if any) and how many Goals that Participant has this Match
 	ParticipantEliminated = Signal.new() :: Signal.Signal<Player, Player?, number>,
 }
 
@@ -86,8 +86,8 @@ local speedUpThreads: { thread } = {}
 local speedLevel = 0
 local matchTimeoutThread: thread? = nil
 local roundNumber = 0
--- KOs credited this Match, and the credited killer for a death already in progress
-local koCounts: { [Player]: number? } = {}
+-- Goals credited this Match, and the credited killer for a death already in progress
+local goalCounts: { [Player]: number? } = {}
 local pendingKillers: { [Player]: Player? } = {}
 local pendingAssists: { [Player]: { Player }? } = {}
 -- Set once the Outcome Rewards are granted, so a Match never pays out twice
@@ -236,16 +236,16 @@ local function onParticipantDied(player: Player)
 	end
 	local rewards = ArenaRewards.getForMode(mode.Id)
 
-	-- A killer who already left the Match, or the victim themselves, earns no KO
+	-- A killer who already left the Match, or the victim themselves, earns no Goal
 	if killer == player or (killer ~= nil and not currentSession:HasParticipant(killer)) then
 		killer = nil
 	end
 
-	local killerKos = 0
+	local killerGoals = 0
 	if killer ~= nil then
-		killerKos = (koCounts[killer] or 0) + 1
-		koCounts[killer] = killerKos
-		ProfileService.addStat(killer, "Kos", 1)
+		killerGoals = (goalCounts[killer] or 0) + 1
+		goalCounts[killer] = killerGoals
+		ProfileService.addStat(killer, "Goals", 1)
 		grantCoins(killer, rewards.KoCoins)
 	end
 
@@ -262,7 +262,7 @@ local function onParticipantDied(player: Player)
 			grantCoins(assister, rewards.AssistCoins)
 		end
 	end
-	Module.ParticipantEliminated:Fire(player, killer, killerKos)
+	Module.ParticipantEliminated:Fire(player, killer, killerGoals)
 
 	SessionService.leave(player)
 	QueueService.requeue(player)
@@ -560,7 +560,7 @@ end
 local function onParticipantRemoved(player: Player)
 	teams[player] = nil
 	player:SetAttribute(PlayerAttributes.Team, nil)
-	koCounts[player] = nil
+	goalCounts[player] = nil
 	pendingKillers[player] = nil
 	unfreeze(player)
 
@@ -611,7 +611,7 @@ function Module.startMatch(mode: ArenaMode, players: { Player }): boolean
 	placedCount = 0
 	speedLevel = 0
 	roundNumber = 0
-	koCounts = {}
+	goalCounts = {}
 	pendingKillers = {}
 	pendingAssists = {}
 	hasGrantedOutcome = false
@@ -665,7 +665,7 @@ end
 	How a mode eliminates a Participant. It defeats their character, and the
 	usual death handling removes them from the Match and returns them to the
 	Lobby. Returns false when the Player is not in the current Match. Pass the
-	killer, if the mode has one, to credit them the KO, and any Participants
+	killer, if the mode has one, to credit them the Goal, and any Participants
 	the mode counts as assisting to pay them the assist Coins.
 ]]
 function Module.eliminate(player: Player, killer: Player?, assists: { Player }?): boolean

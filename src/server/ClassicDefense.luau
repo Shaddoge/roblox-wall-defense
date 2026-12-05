@@ -3,7 +3,9 @@
 --[[
 	The rules of Classic Defense on one Court: each Participant's Wall has
 	Lives, and each committed Wall hit costs its owner one (whoever struck last,
-	so a Player who strikes the ball into their own Wall loses a Life). The hit
+	so a Player who strikes the ball into their own Wall loses a Life). A goal is
+	credited to the last striker; a self goal goes to the opponent when there
+	is only one. The hit
 	that takes the last Life still reflects, then the Wall breaks and the Goal
 	Area behind it is open. The owner is eliminated when the ball reaches that
 	Goal Area. When one Participant is left they win and the ball stops. Lives
@@ -37,8 +39,8 @@ export type ClassicDefense = typeof(setmetatable(
 		LifeLost: Signal.Signal<Player, number, Player?>,
 		-- The Player whose last Life went: their Wall is broken
 		WallBroken: Signal.Signal<Player>,
-		-- The Player whose Goal Area the ball reached, and whoever struck the ball
-		-- last (the Player themselves for self-damage, nil if nobody struck it)
+		-- The Player whose Goal Area the ball reached, and who is credited with
+		-- it (see _GetCredit): nil for a self goal
 		Eliminated: Signal.Signal<Player, Player?>,
 		-- The winner, or nil if nobody is left alive
 		Finished: Signal.Signal<Player?>,
@@ -147,6 +149,25 @@ function Module._OnWallHit(self: ClassicDefense, territoryId: Court.TerritoryId,
 	end
 end
 
+-- The last striker, unless that is the victim or nobody. With exactly one
+-- opponent they are credited instead, so a 1v1 never has a self goal.
+function Module._GetCredit(self: ClassicDefense, victim: Player, striker: Player?): Player?
+	if striker ~= nil and striker ~= victim then
+		return striker
+	end
+
+	local opponent: Player? = nil
+	for player in self._Lives do
+		if player ~= victim then
+			if opponent ~= nil then
+				return nil
+			end
+			opponent = player
+		end
+	end
+	return opponent
+end
+
 function Module._OnGoal(self: ClassicDefense, territoryId: Court.TerritoryId, striker: Player?)
 	if self._IsFinished then
 		return
@@ -159,9 +180,10 @@ function Module._OnGoal(self: ClassicDefense, territoryId: Court.TerritoryId, st
 	end
 
 	self._Eliminated[owner] = true
-	-- Published for the victim's client: the last striker, or 0 if nobody struck the ball
-	self._Court.Model:SetAttribute(CourtAttributes.scorer(territoryId), if striker then striker.UserId else 0)
-	self.Eliminated:Fire(owner, striker)
+	local credited = self:_GetCredit(owner, striker)
+	-- Published for the victim's client: 0 means a self goal
+	self._Court.Model:SetAttribute(CourtAttributes.scorer(territoryId), if credited then credited.UserId else 0)
+	self.Eliminated:Fire(owner, credited)
 
 	local survivors: { Player } = {}
 	for player in self._Lives do

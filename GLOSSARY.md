@@ -1,6 +1,6 @@
-# Wall Defense
+# Wreck Ball (working title; "Wall Defense" is only the repository name)
 
-A competitive, mobile-first arcade arena sport: Players strike a shared ricocheting Ball and break each other's Walls. It runs on an inherited foundation where Players gather in a shared Lobby, drop into continuous Free Battle, and queue for competitive Arena Matches, moving between them without losing their place in the Queue. Wall Defense terms are under Wall Defense below; the rest is the inherited vocabulary.
+A casual competitive, mobile-first arcade arena game (not a traditional sport): Players strike a shared ricocheting Ball and break each other's Walls. It runs on an inherited foundation where Players gather in a shared Lobby, drop into continuous Free Battle, and queue for competitive Arena Matches, moving between them without losing their place in the Queue. Wall Defense terms are under Wall Defense below; the rest is the inherited vocabulary.
 
 ## Language
 
@@ -138,10 +138,14 @@ _Avoid_: Goal, kill zone
 
 **Ball**:
 The single non-homing projectile on a Court, moving at a constant height and ricocheting off Walls. It never damages a character.
-_Avoid_: Projectile (reserve for the Projectile Skin Slot), puck
+_Avoid_: Projectile (reserve for the Projectile Skin Slot), puck. Its presentation name is the **Energy Ball** (provisional); code keeps Ball.
+
+**Power Paddle**:
+The default Equipment: an oversized, flat-faced, short-handled arcade striking tool (provisional name and design). Cosmetic only; it never affects strike range, cooldown, window or ball speed. Code keeps Bat and Strike.
+_Avoid_: Racket, baseball bat (the old default, now a possible cosmetic)
 
 **Strike**:
-A Player's request to hit the Ball with their bat. The server decides if it lands and sends the Ball in the aimed direction.
+A Player's request to hit the Ball with their Power Paddle. The server decides if it lands and sends the Ball in the aimed direction.
 _Avoid_: Swing (for the effect only), hit (alone)
 
 **Dash**:
@@ -183,7 +187,7 @@ Anything saved to a Player for Arena play, such as Wins and Stats. Free Battle g
 _Avoid_: Payout, prize
 
 **Coins**:
-The saved currency, earned in Arena from Wins, KOs and game-defined Bounties and from the Free Spin, and spent in the Lobby on Gacha.
+The saved currency, earned in Arena from Wins, Goals and game-defined Bounties and from the Free Spin, and spent in the Lobby on Gacha.
 _Avoid_: Points, gems, cash
 
 **Bounty**:
@@ -205,15 +209,15 @@ A visual item a Player can equip into a Cosmetic Slot. Where Cosmetics come from
 _Avoid_: Skin (alone), item
 
 **Cosmetic Slot**:
-One place a Player can equip a Cosmetic: Equipment Skin, Projectile Skin, Trail, KO Effect or Win Effect.
+One place a Player can equip a Cosmetic: Equipment Skin, Projectile Skin, Trail, Goal Effect or Win Effect.
 _Avoid_: Loadout slot
 
-**KO**:
-A Participant eliminating another, as defined by the mode. Not every mode has KOs.
+**Goal**:
+A Participant eliminating another, as defined by the mode (in Classic Defense, the ball reaching an open Goal Area). Not every mode has Goals.
 _Avoid_: Kill, frag
 
 **Stat**:
-A saved per-Player number, such as Wins, Win Streak or KOs, earned only in Arena. Each Stat keeps an all-time value and a weekly value, and has a display name each game can set.
+A saved per-Player number, such as Wins, Win Streak or Goals, earned only in Arena. Each Stat keeps an all-time value and a weekly value, and has a display name each game can set.
 _Avoid_: Score, metric
 
 **Win Streak**:

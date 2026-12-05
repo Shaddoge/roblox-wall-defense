@@ -27,7 +27,7 @@ Mechanics and acceptance tests are in [gameplay-rules.md](gameplay-rules.md). De
 - [ ] **0.5 — Experimental mechanics.** Evaluate parry, empowered strike, ball speed changes and mobile aiming.
 - [ ] **0.6 — Scaling.** Validate 5 to 8 Participants and alternate geometry; tune pacing and readability.
 - [ ] **0.7 — Arena integration.** Register the real modes, queue and Rewards; practice while queued; Free Battle design; disconnect and requeue; repeated and isolated Sessions. Also: site the Arena near the Lobby with spectator walls, opaque low and half transparent high (see [gameplay-rules.md](docs/gameplay-rules.md#future-arena-spectator-view-2026-12-05-for-07)).
-- [ ] **0.8+ — Presentation and playtesting.** Custom R15 animations, bat and ball assets, Cosmetic presentation, onboarding and commercial validation.
+- [ ] **0.8+ — Presentation and playtesting.** Custom R15 animations, Power Paddle and Energy Ball assets, Cosmetic presentation, onboarding and commercial validation.
 
 ## Deferred
 

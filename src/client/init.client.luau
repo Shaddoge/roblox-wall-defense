@@ -13,7 +13,7 @@ local FreeBattleController = require(script.FreeBattleController)
 local FreeSpinWheelController = require(script.FreeSpinWheelController)
 local GachaStationController = require(script.GachaStationController)
 local IdleController = require(script.IdleController)
-local KnockoutFeedController = require(script.KnockoutFeedController)
+local GoalFeedController = require(script.GoalFeedController)
 local LeaderboardBoardController = require(script.LeaderboardBoardController)
 local LobbyController = require(script.LobbyController)
 local MatchmakingController = require(script.MatchmakingController)
@@ -34,7 +34,7 @@ local controllers: { Controller } = {
 	IdleController,
 	ProfileWindowController,
 	PlayerListController,
-	KnockoutFeedController,
+	GoalFeedController,
 	AutoQueueController,
 	PlayerDataController,
 	LobbyController,

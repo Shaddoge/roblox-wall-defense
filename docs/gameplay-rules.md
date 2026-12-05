@@ -38,8 +38,8 @@ The server owns the ball's trajectory, wall damage and elimination. A client onl
 
 ## Strike
 
-- **Confirmed:** a forgiving, player-centered area strike. The outgoing direction is the aimed direction, independent of physical bat contact.
-- **Confirmed:** default baseball bat as the visual identity, with a placeholder tool and a readable swing effect first.
+- **Confirmed:** a forgiving, player-centered area strike. The outgoing direction is the aimed direction, independent of physical paddle contact.
+- **Confirmed:** the default Power Paddle (replacing the baseball bat) is the visual and marketing identity, with a placeholder tool and a readable swing effect first. Equipment is cosmetic-only and never changes strike geometry or any tunable here. Internal names (`Bat`, `Strike`) stay.
 - **Proposed:** omnidirectional detection as the testable baseline, so a ball beside or behind the Player can be struck. Aim input, radius, strike window and cooldown stay tunable.
 - A strike that is out of range, on cooldown, from a non-Participant or in the wrong phase changes nothing.
 - **Proposed, strike timing:** a strike is judged as of the moment the Player pressed the button, within a limit (`Strike.MaxRewindSeconds`), so a Player's latency does not make the ball turn late or jump. The range is checked against where the ball was at that moment. The cost is that reach can grow by up to `MaxRewindSeconds x ball speed` on an approaching ball (8 studs at 0.2 s and 40 studs/s). A strike older than the limit is judged as of the limit, so a Player past it (about 0.2 s one way) finds the server refusing strikes the client showed as hits; the ball then slides back to where it really is.
@@ -49,7 +49,7 @@ The server owns the ball's trajectory, wall damage and elimination. A client onl
   - An arrow just inside the ring's edge points at the ball. It is white while the ball is outside the range and orange while it is inside, and is hidden while the ball waits to relaunch.
   - The ring flashes white the moment a strike request is sent, whether or not the server accepts it, so the Player sees their swing at once.
   - With the ball in range, a strike turns the ball at once on the Player's screen and the ball pulses larger; the server's answer confirms it, or sends the ball back if the strike was refused. The ball turns faded red while it waits to relaunch after a miss. The ring and arrow colors come from the client's copy of the ball, so at the range edge they can disagree with the server by the distance the ball moves in the time a message takes.
-  - Swing animation, a bat, sounds and hit effects are deferred to 0.8.
+  - Swing animation, the Power Paddle, sounds and hit effects are deferred to 0.8.
 
 - **Experimental (2026-12-05), 1v1 aim cone:** in a Court with exactly two Territories, a strike must keep part of its speed toward the opposing Territory, so a sideways strike cannot bounce between the parallel side walls for ever and a nearly sideways one does not take too long to arrive. The limit is `Strike.DuelAimHalfAngleDegrees` either side of the direction of the opposing Territory (60 gives a 120 degree cone and half the speed, 30 studs per second at 60, toward the opponent; 75 gives about a quarter). Forward comes from the striker's Territory, never from character facing or the camera. A requested direction inside the cone is kept; any other is clamped to the nearest cone edge on its own side; exactly backward goes to the striker's right-hand edge. The speed is unchanged and the walls reflect the ball as usual afterwards, so bank shots stay possible. It is applied once, when a strike is resolved, by the shared `StrikeAim.resolve` on both client (prediction) and server. It is not homing, steering or random, and does not touch movement, the camera, dash direction, the strike radius or the active window. A Court with more than two Territories, and Solo Practice, have no limit; a Match that contracts to two Players gets a new two-Territory Court and so the limit.
 
@@ -72,7 +72,7 @@ The server owns the ball's trajectory, wall damage and elimination. A client onl
 ~~- **Confirmed, Classic Defense:** each distinct ball hit removes one life; zero lives eliminates the owner.~~
 - **Confirmed, Breakthrough:** exactly three destructible panels per Player and a Danger Zone behind them.
 - **Proposed:** two lives for Classic Defense (three for the Breakthrough panels). One hit destroys a panel, the breaking hit still reflects, and the ball entering an exposed Danger Zone eliminates the owner. No repair mechanic.
-- **Proposed:** KO credit goes to the last eligible opposing striker still in the Match; none for a self-hit or an unowned ball. Edge cases and assists are settled at integration.
+- **Proposed:** Goal credit goes to the last eligible opposing striker still in the Match; none for a self-hit or an unowned ball. Edge cases and assists are settled at integration.
 - **Experimental:** panel durability.
 - **Confirmed (2026-12-05, 0.2), damage timing:** a Wall hit is pending for `Strike.MaxRewindSeconds` before it costs a life. A strike clicked before the hit that arrives within that time saves the ball and cancels the hit, as a saved Miss does at 0.1. Lives therefore update about 0.2 s after the ball visibly bounces.
 - **Proposed (0.2), Classic Defense details:** the ball reflects off a Wall and play continues; there is no relaunch after a lost life. A hit counts whoever struck last, including the owner (self-damage); a corner touching a Wall counts once. Zero Lives eliminates the owner and stops the ball; in a duel the other Player wins. The character never dies from it.
@@ -155,7 +155,7 @@ Run in a two-client Studio playtest unless it says otherwise; C-5 and C-6 also u
 - **C-1:** One Player alone gets Solo Practice as before. When a second joins, both are placed in their own Territory on a Duel Court, facing inward.
 - **C-2:** After the Countdown the ball launches from the center, and both clients see the same ball and bounces.
 - **C-3:** The ball reflects off a Wall and the owner loses exactly one life, shown on that Wall about 0.2 s later. A corner hit counts once.
-- **C-4:** Any ball hit on a Wall costs its owner a life, whoever struck last. With the 1v1 aim cone a Player can no longer strike the ball into their own Wall, so self-damage there comes from failing to return the ball.
+- **C-4:** Any ball hit on a Wall costs its owner a life, whoever struck last. With the 1v1 aim cone a Player can no longer strike the ball into their own Wall, so self-damage there comes from failing to return the ball. The goal that follows is credited to the opponent in a 1v1 (a "self goal" with no credit only arises with several opponents).
 - **C-5:** A save clicked before a Wall hit that reaches the server within 0.2 s of it cancels the hit. A save clicked after the hit cannot cancel it: that strike is an ordinary strike on the rebounding ball, and the hit still costs a life.
 - **C-6:** Of two strikes on the same ball, one that would be judged before the other's accepted strike is refused and corrected; the accepted one stands on both clients.
 - **C-7:** The hit that takes the last Life still reflects, then the Wall disappears. The ball reaching that Goal Area (held 0.1 s, so a save clicked just before it cancels it) eliminates the owner: the ball stops, the Result names the winner, nobody's character dies, and no Rewards, Stats or Points are granted.

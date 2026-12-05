@@ -5,7 +5,7 @@
     "ModelStreamingMode": "Atomic"
   },
   "attributes": {
-    "GachaId": "KoEffect"
+    "GachaId": "GoalEffect"
   },
   "children": [
     {

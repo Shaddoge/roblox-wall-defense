@@ -19,7 +19,7 @@ local Module = {
 	SoloWins = "SoloWins",
 	TeamWins = "TeamWins",
 	WinStreak = "WinStreak",
-	Kos = "Kos",
+	Goals = "Goals",
 	-- True once the Player's saved data has loaded; until then they can be
 	-- queued but not vote or play a Match
 	DataLoaded = "DataLoaded",

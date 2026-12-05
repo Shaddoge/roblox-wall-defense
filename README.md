@@ -1,6 +1,6 @@
-# Wall Defense
+# Wreck Ball
 
-Working title (not final branding). A competitive, mobile-first, third-person arcade arena sport: strike a shared ricocheting ball with a bat, protect your own wall, and eliminate opponents by breaking their defenses. See [docs/game-design.md](docs/game-design.md).
+Working commercial title (provisional; "Wall Defense" is only the repository's name, and Roblox identifiers are not renamed yet). *Smash. Defend. Survive.* A casual competitive, mobile-first, third-person arcade arena game: strike a shared ricocheting Energy Ball with a Power Paddle, protect your own wall, and eliminate opponents by breaking their defenses. See [docs/game-design.md](docs/game-design.md).
 
 ## Status
 

@@ -32,7 +32,7 @@ local STAT_CELLS: { StatCell } = {
 	{ Label = "Solo Wins", Attribute = PlayerAttributes.SoloWins },
 	{ Label = "Team Wins", Attribute = PlayerAttributes.TeamWins },
 	{ Label = "Win Streak", Attribute = PlayerAttributes.WinStreak },
-	{ Label = "KOs", Attribute = PlayerAttributes.Kos },
+	{ Label = "Goals", Attribute = PlayerAttributes.Goals },
 }
 
 local Module = {}

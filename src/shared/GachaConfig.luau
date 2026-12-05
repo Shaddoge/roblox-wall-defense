@@ -98,18 +98,18 @@ local TRAIL_ITEMS: { PackItem } = {
 }
 
 local KO_EFFECT_ITEMS: { PackItem } = {
-	{ CosmeticId = "KoEffect.Poof", Weight = 1 },
-	{ CosmeticId = "KoEffect.WaterSplash", Weight = 1 },
-	{ CosmeticId = "KoEffect.Smoke", Weight = 1 },
-	{ CosmeticId = "KoEffect.InkSplash", Weight = 1 },
-	{ CosmeticId = "KoEffect.Lightning", Weight = 1 },
-	{ CosmeticId = "KoEffect.FireBurst", Weight = 1 },
-	{ CosmeticId = "KoEffect.IceShatter", Weight = 1 },
-	{ CosmeticId = "KoEffect.Hearts", Weight = 1 },
-	{ CosmeticId = "KoEffect.Disintegrate", Weight = 1 },
-	{ CosmeticId = "KoEffect.Meteor", Weight = 1 },
-	{ CosmeticId = "KoEffect.PixelBurst", Weight = 1 },
-	{ CosmeticId = "KoEffect.BlackHole", Weight = 1 },
+	{ CosmeticId = "GoalEffect.Poof", Weight = 1 },
+	{ CosmeticId = "GoalEffect.WaterSplash", Weight = 1 },
+	{ CosmeticId = "GoalEffect.Smoke", Weight = 1 },
+	{ CosmeticId = "GoalEffect.InkSplash", Weight = 1 },
+	{ CosmeticId = "GoalEffect.Lightning", Weight = 1 },
+	{ CosmeticId = "GoalEffect.FireBurst", Weight = 1 },
+	{ CosmeticId = "GoalEffect.IceShatter", Weight = 1 },
+	{ CosmeticId = "GoalEffect.Hearts", Weight = 1 },
+	{ CosmeticId = "GoalEffect.Disintegrate", Weight = 1 },
+	{ CosmeticId = "GoalEffect.Meteor", Weight = 1 },
+	{ CosmeticId = "GoalEffect.PixelBurst", Weight = 1 },
+	{ CosmeticId = "GoalEffect.BlackHole", Weight = 1 },
 }
 
 local WIN_EFFECT_ITEMS: { PackItem } = {
@@ -178,8 +178,8 @@ local PACKS: { Pack } = {
 		Items = TRAIL_ITEMS,
 	},
 	{
-		Id = "KoEffect",
-		DisplayName = "KO Effect Pack",
+		Id = "GoalEffect",
+		DisplayName = "Goal Effect Pack",
 		Price = 150,
 		Rarities = CATEGORY_RARITIES,
 		Items = KO_EFFECT_ITEMS,

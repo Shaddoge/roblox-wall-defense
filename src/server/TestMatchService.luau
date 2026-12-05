@@ -28,7 +28,7 @@ local ClassicDefense = require(script.Parent.ClassicDefense)
 local Court = require(script.Parent.Court)
 local CourtBallService = require(script.Parent.CourtBallService)
 local CourtRegistry = require(script.Parent.CourtRegistry)
-local KnockoutFeedService = require(script.Parent.KnockoutFeedService)
+local GoalFeedService = require(script.Parent.GoalFeedService)
 local MovementGuard = require(script.Parent.MovementGuard)
 local PlayerService = require(script.Parent.PlayerService)
 local PracticeService = require(script.Parent.PracticeService)
@@ -158,11 +158,9 @@ function Module._StartRound(match: Match)
 	trove:Connect(rules.WallBroken, function(player: Player)
 		print(`Test Match {match.Session.Id}: {player.Name}'s Wall is broken`)
 	end)
-	-- A goal is a KO for whoever struck last; self-damage and an untouched ball
-	-- have no killer
-	trove:Connect(rules.Eliminated, function(victim: Player, striker: Player?)
-		local killer = if striker ~= victim then striker else nil
-		KnockoutFeedService.announce(victim, killer, match.Players)
+	-- A goal is a Goal for whoever ClassicDefense credits; a self goal has none
+	trove:Connect(rules.Eliminated, function(victim: Player, credited: Player?)
+		GoalFeedService.announce(victim, credited, match.Players)
 	end)
 	trove:Connect(rules.Finished, function(winner: Player?)
 		onRoundFinished(match, round, winner)

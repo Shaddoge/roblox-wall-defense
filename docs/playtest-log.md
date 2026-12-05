@@ -2,6 +2,29 @@
 
 Newest entry first. Each entry records what was observed, what changed because of it, and the next test. Fun is judged by the developer; record the verdict in their words, not as a claim.
 
+## 2026-12-05: Two-client Test Match, unattended (0.2 step 8, partial)
+
+**Observed (Studio multiplayer playtest through the MCP, 2 clients, nobody struck the ball; logs and server state only, no screenshots, no human feel check):**
+
+- C-1: both Players were paired into one Test Match on a single `DuelCourt` copy with `InCourt` true.
+- C-3 / C-7: unattended, each Wall lost Lives one hit at a time, broke on the last, and the ball then reached a Goal Area; the Result named the other Player ("Player2 wins", "Player1 wins"). No server errors; characters stayed at Health 100.
+- C-8: at least 4 rounds ran back to back. After the fourth, the server had 1 `DuelCourt` and 1 ball part.
+- C-9: `leave_client` on client-2 destroyed the Court (0 `DuelCourt`), and client-1 stayed in Solo Practice with a ball.
+
+**Not checked (needs real strikes or a human):** C-2 that both clients see the same ball; C-4 self-damage; C-5 save cancelling a hit; C-6 conflicting strikes; C-10 Solo Practice R-1 to R-10 and the non-Studio Lobby; Wall Lives display, camera shake and Result banner on screen; the pacing test above.
+
+**Next test:** two real clients play rallies, with a save before a Wall hit, a late save, and a simultaneous strike.
+
+**Developer result (human playtest, their words):** C-2, C-4, C-5 and C-10 pass; C-6 "can't check"; camera shake passes; the result banner is shown only to the losing Player. Feedback: rename "SELF-DAMAGE" to "Self Goal", but in a 1v1 credit the other Player ("X scored on you"), and credit the last striker when the ball last touched the owner's own Wall; the center text is too large and appears instantly, so ease its scale in and out.
+
+**Changed after it (built, not replayed):**
+
+- `ClassicDefense` credits a goal to the last striker. If that is the victim, or nobody, and there is exactly one opponent, it credits the opponent; with more opponents it stays a self goal. The credit goes to the `Scorer` attribute and the `Eliminated` signal, so the KO feed follows it.
+- Banner text is "SELF GOAL" for a self goal. It is smaller (text 40, was 64) and eases in (0.7 to 1 scale with a fade, 0.35 s) and out (0.25 s), also when the round is torn down.
+- Assumption: I read "assign the last player the ball hit if their wall was last hit" as the credit rule above; the striker was already tracked whatever the ball touched after. Say if you meant something else, such as crediting the last opponent striker in FFA.
+
+**Still open:** C-6 (needs two clients striking within the same instant; the repro harness is the realistic way); step 8 stays unticked until the banner and credit are replayed.
+
 ## 2026-12-05: Pacing changes, zero bounce decay and the 1v1 aim cone (built, not yet played)
 
 **Changed:** `Ball.BounceSpeedLoss` 5 to 0; new `Ball.MaxSpeed` 90; strikes still go out at 60; 1v1 strikes limited to a 60 degree half angle (`Strike.DuelAimHalfAngleDegrees`). Checks so far are scripted (see [architecture.md](architecture.md#projectile-pacing-and-the-1v1-aim-cone-2026-12-05-as-built)); no human feel check.

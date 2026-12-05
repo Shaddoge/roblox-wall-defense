@@ -10,7 +10,7 @@ The rules below are the inherited, working rules and still describe the code. Wa
 - **No Rounds (0.7):** Wall Defense Arena Modes omit `Rounds`, so rules 16 and 17's round and intermission behavior does not apply. Survivors keep their state when someone is eliminated.
 - **No speed-ups on movement (0.7):** Wall Defense Arena Modes set no `SpeedUpSeconds`, so Participants never run faster.
 - **Players per Match (0.7):** 2 to 4 Participants, `TeamSize = 1`, instead of the placeholder Solo's 2 to 8.
-- **Elimination (0.7):** the wall, not the character, is what fails. A wall failure calls `ArenaService.eliminate`, and the rest of the elimination rules (leave at once, requeue, KO feed, KO credit only for a living, different killer) are unchanged.
+- **Elimination (0.7):** the wall, not the character, is what fails. A wall failure calls `ArenaService.eliminate`, and the rest of the elimination rules (leave at once, requeue, Goal feed, Goal credit only for a living, different killer) are unchanged.
 - **Outcome:** LastStanding, unchanged. At the longest length with several survivors the Match is a Draw, unless a wall-health tiebreak is adopted after playtesting.
 - **Free Battle:** its rules and the Points-only policy are unchanged. Its Wall Defense gameplay is not designed yet.
 
@@ -103,7 +103,7 @@ A Player cannot join the Queue while transitioning or in a Match. They can queue
 18. A Participant is eliminated when their character dies. There is no Spectator in Arena for now: an eliminated Participant leaves the Match at once, respawns in the Lobby and is queued again unless they opted out. A mode eliminates someone through ArenaService.eliminate, and the death handling is the same as for any death.
 19. Solo is a free-for-all of single-player Teams, and the last Player standing wins. Duos works the same way by Team, and a Team stays in while any member is alive. If the last two Teams are eliminated in the same instant, the one eliminated second is announced as the winner.
     Outcome precedence, in order: a Match already decided by elimination ends at once and the clock never applies; at the longest length, the most living members wins; a tie for the most is a Draw. A round timer only ever draws the round. Arena has no respawn: a Participant who dies stays out of the Match, and their Team continues while any member is alive.
-20. Every elimination appears in the KO feed for every Player. A mode credits a killer by passing them to ArenaService.eliminate, and a KO counts only when the killer is still in the Match and is not the victim. KO counts are kept per Match. A death with no credited killer shows as "Name is out".
+20. Every elimination appears in the Goal feed for every Player. A mode credits a killer by passing them to ArenaService.eliminate, and a Goal counts only when the killer is still in the Match and is not the victim. Goal counts are kept per Match. A death with no credited killer shows as "Name is out".
 
 ## Map Cycles
 
@@ -126,7 +126,7 @@ A Player cannot join the Queue while transitioning or in a Match. They can queue
 1. Free Battle ships with no way to earn Points. Any Points a game adds there are never saved and never turn into Coins.
 2. Wins and Stats come only from Arena Matches. Coins come only from Arena Matches and the Free Spin. Free Battle grants none of them.
 3. Winning an Arena Match grants a Win. It counts as a Solo Win when the Player won as an individual and as a Team Win when their Team won.
-4. In Arena, Coins are earned for finishing a Match, for a Win, for each KO and assist, and from game-defined Bounties. The amounts are configured per game and can differ per Arena Mode. The template's placeholders are 20 for finishing (every starting Participant still in the server when the Match ends, eliminated ones included, Draws too), 40 more for a Win, 10 per KO and 5 per assist. A mode defines assists, if any, when it eliminates a Participant; each assisting Participant is paid once per elimination, never the victim or the killer. Each Match grants its Outcome Rewards once.
+4. In Arena, Coins are earned for finishing a Match, for a Win, for each Goal and assist, and from game-defined Bounties. The amounts are configured per game and can differ per Arena Mode. The template's placeholders are 20 for finishing (every starting Participant still in the server when the Match ends, eliminated ones included, Draws too), 40 more for a Win, 10 per Goal and 5 per assist. A mode defines assists, if any, when it eliminates a Participant; each assisting Participant is paid once per elimination, never the victim or the killer. Each Match grants its Outcome Rewards once.
 5. A Win Streak counts consecutive Arena Match wins and resets on a loss. Leaving or disconnecting mid-Match counts as a loss.
 6. The weekly Win Streak is a separate tracker. It starts at zero when the week starts, follows the same rules as the Win Streak, and does not change the ongoing one. The weekly Leaderboard ranks the best weekly Win Streak.
 7. A Win against an opponent the Player recently beat counts for less toward Stats and Coins. By default, each repeat win against the same opponent within 30 minutes counts half as much as the one before. The window and the reduction are configurable.
@@ -153,7 +153,7 @@ A Player cannot join the Queue while transitioning or in a Match. They can queue
 
 ## Leaderboards
 
-1. The Lobby has one board per ranked Stat: Solo Wins, Team Wins, Win Streak and KOs. A board is a physical prop in the Lobby, not a HUD window.
+1. The Lobby has one board per ranked Stat: Solo Wins, Team Wins, Win Streak and Goals. A board is a physical prop in the Lobby, not a HUD window.
 2. Each board shows the all-time ranking or the weekly one. Every Player sees All-Time first and switches their own board by clicking or tapping its All-Time or Weekly tab; the switch is not sent to the server and does not change what other Players see.
 3. The server ranks Players by the Stat's value, highest first. A Player whose value is zero is not ranked. A tie goes to the Player who reached the value first, then to the lower UserId.
 4. A board shows 10 and a half rows, so the half row under the tenth shows the list goes on. The Player scrolls it with the mouse wheel or by dragging. The server keeps the top 50.
@@ -175,7 +175,7 @@ A Player cannot join the Queue while transitioning or in a Match. They can queue
 
 The weeks, Seasons, tiers and milestones are set in `SeasonConfig`, `LeaderboardPrizes` and `LoginMilestones`. The first Season starts on the week set by `FirstSeasonWeek`. A week is settled five minutes after it ends, so the last scores flushed by servers are in the snapshot, and a Player who is not in a snapshot's top 100 receives nothing from it.
 
-Titles are named "S{Season} {Stat} {Tier}", where {Stat} is a display name each game sets for the Stat (its `TitleName` in `LeaderboardState`). The ranked Stats are Solo Wins, Team Wins, Win Streak and KOs.
+Titles are named "S{Season} {Stat} {Tier}", where {Stat} is a display name each game sets for the Stat (its `TitleName` in `LeaderboardState`). The ranked Stats are Solo Wins, Team Wins, Win Streak and Goals.
 
 | Rank | Tier | Example |
 | --- | --- | --- |
@@ -227,7 +227,7 @@ Run these in Studio with at least two clients unless a test says otherwise. Each
 - **F-2:** Given a running Free Battle, when a Player joins mid-cycle, then they spawn on the current map and can play at once.
 - **F-4:** Given a Participant with Auto Rejoin off dies, when 1 second passes, then they respawn in the Lobby, are no longer a Participant, and their Points are discarded.
 - **F-6:** Given a Participant presses the exit button in Free Battle, then they return to the Lobby and their Points are discarded.
-- **F-7:** Given a Participant earns Points and KOs in Free Battle, when they leave, then their Coins, Wins and Stats are unchanged.
+- **F-7:** Given a Participant earns Points and Goals in Free Battle, when they leave, then their Coins, Wins and Stats are unchanged.
 - **F-8:** Given a Participant with Auto Rejoin on dies, then after respawning they are moved back to the venue as a Participant with 0 Points.
 - **F-9:** Given a Player with Auto Rejoin on dies while Free Battle is full, then they respawn and stay in the Lobby.
 
@@ -266,9 +266,9 @@ Run these in Studio with at least two clients unless a test says otherwise. Each
 - **A-17:** Given a Solo Match, when ArenaService.eliminate is called on a Participant, then they return to the Lobby and are queued, and the round resets for the others. Given it is called on a Player outside the Match or one already dead, then nothing changes.
 - **A-18:** Given an eliminated Participant returns to the Lobby, then they can play Free Battle while the current Match continues, and the next Mode Vote opens only once the Venue is free.
 - **K-1:** Given a Solo Match, when a Participant is eliminated with no killer, then every client shows "Name is out" in the top right, and it slides out after 5 seconds.
-- **K-2:** Given ArenaService.eliminate is called with a victim and a killer in the Match, then every client shows "Killer KO Victim", and the killer's own client outlines the row in red.
+- **K-2:** Given ArenaService.eliminate is called with a victim and a killer in the Match, then every client shows "Killer Goal Victim", and the killer's own client outlines the row in red.
 - **K-3:** Given the same killer eliminates a second Participant in one Match, then the row shows "2x".
-- **K-4:** Given the killer is also the victim, or has already left the Match, then no KO is credited and the row reads "Name is out".
+- **K-4:** Given the killer is also the victim, or has already left the Match, then no Goal is credited and the row reads "Name is out".
 - **K-5:** Given six eliminations in a few seconds, then at most 5 rows show, oldest first to go.
 - **Q-9:** Given a client sends duplicate queue requests, a vote for a locked mode, or a vote outside the voting window, then nothing changes.
 - **Q-10:** Given a queued Player sends no input for 3 minutes, then they leave the Queue, and their next input queues them again.

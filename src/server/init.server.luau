@@ -8,7 +8,7 @@ local FreeBattleService = require(script.FreeBattleService)
 local FreeSpinService = require(script.FreeSpinService)
 local GachaService = require(script.GachaService)
 local InventoryService = require(script.InventoryService)
-local KnockoutFeedService = require(script.KnockoutFeedService)
+local GoalFeedService = require(script.GoalFeedService)
 local LeaderboardService = require(script.LeaderboardService)
 local MatchmakingService = require(script.MatchmakingService)
 local MovementGuard = require(script.MovementGuard)
@@ -55,7 +55,7 @@ local services: { Service } = {
 	FreeBattleService,
 	ArenaService,
 	MatchmakingService,
-	KnockoutFeedService,
+	GoalFeedService,
 	LeaderboardService,
 	SeasonService,
 	DebugService,

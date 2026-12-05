@@ -1,21 +1,33 @@
 # Game Design
 
-Wall Defense is the working title (not final branding). This file holds the vision, the modes and the lobby and HUD design. Mechanics, tunable values and acceptance tests for the ball, strike, dash and walls are in [gameplay-rules.md](gameplay-rules.md); do not restate them here. Terms are defined in [GLOSSARY.md](../GLOSSARY.md).
+Wreck Ball is the working commercial title (provisional); "Wall Defense" is only the repository's name. This file holds the vision, the modes and the lobby and HUD design. Mechanics, tunable values and acceptance tests for the ball, strike, dash and walls are in [gameplay-rules.md](gameplay-rules.md); do not restate them here. Terms are defined in [GLOSSARY.md](../GLOSSARY.md).
 
 Items are marked **Confirmed** (a design decision), **Proposed** (a starting value or idea to test) or **Deferred** (not for the current milestones). Nothing under Wall Defense gameplay is implemented yet.
 
 ## Vision
 
-A competitive, mobile-first, third-person arcade arena sport. Players strike a shared ricocheting ball with a bat, protect their own wall, and eliminate opponents by breaking their defenses. It is not a co-op, wave, tower-defense or NPC game: opponents are other Players. Matches are short and replayable, with fast requeueing; skill comes from angles, positioning and interception. Monetization is cosmetic only and grants no gameplay advantage. Use original branding and assets.
+A fast, casual competitive, mobile-first, third-person arcade arena game (a fictional arcade competition, not a traditional sport). Players strike a shared ricocheting Energy Ball with a Power Paddle, destroy opponents' walls and survive as the arena contracts after eliminations. It is not a co-op, wave, tower-defense or NPC game: opponents are other Players. Matches are short and replayable, with fast requeueing; skill comes from angles, positioning and interception. Monetization is cosmetic only and grants no gameplay advantage. Use original branding and assets.
+
+## Identity and presentation
+
+All items here are **Provisional**: names, art direction and marketing assets can change, and none of it changes gameplay.
+
+- Title Wreck Ball; tagline "Smash. Defend. Survive."
+- Pillars: powerful strikes, creative ricochets, visible wall destruction (the primary marketing hook), responsive defensive movement, fast elimination matches, persistent defensive resources, a contracting arena that intensifies.
+- Default equipment and marketing identity: the **Power Paddle**, an oversized, chunky, flat-faced, short-handled arcade tool that reads as a flattened bat crossed with a paddle. It must not look like a tennis racket, table-tennis paddle or hockey stick. Model, colors and animations are not final; the placeholder is a Part-based tool on the existing equipment attachment.
+- Projectile: the spherical **Energy Ball**, bright and readable on mobile, with trails and strike, ricochet and wall-impact feedback later. No puck, no realistic sports physics.
+- Equipment is cosmetic-only (alternate paddles, bats, hammers, hockey sticks, energy weapons, novelty items; category name "Wreckers" proposed). Appearance never affects strike radius, cooldown, window, ball speed or movement, and strike geometry is never derived from the model.
+- Thumbnail target: a character mid-swing, a fast Energy Ball, an opponent's wall shattering.
 
 ## Reference experiences
 
-- Volley Bomb: accessibility, pacing and the queue experience, including Free Battle while queued.
+- Volley Bomb (primary commercial reference and competitor): accessibility, pacing and the queue experience, including Free Battle while queued.
 - Omega Strikers: strikes, movement and the experimental core control.
 - Rocket League Dropshot: destructible defenses.
 - Glaive Wars: ricochets.
 - Death Ball: impact feedback and competitive deflection.
 - Slap Battles: immediate-entry FFA.
+- Blade Ball and Air Hockey: further gameplay inspiration.
 
 These are references for feel, not requirements.
 
@@ -44,11 +56,11 @@ A development-only, Studio-only way to play the mechanics alone, with the same b
 
 ### Rewards
 
-**Confirmed:** keep the inherited Wins, Coins, Stats, Titles, KO feed and anti-farming rules, with no per-wave rewards and no new economy tuning initially. **Proposed:** KO credit goes to the last eligible opposing Player to strike the ball, if still in the Match; a self-hit or an unowned ball credits nobody, and self-damage earns no KO. Assist rules and edge cases are decided at Arena integration. Free Battle keeps the template's Points-only policy; its gameplay is **Deferred**.
+**Confirmed:** keep the inherited Wins, Coins, Stats, Titles, Goal feed and anti-farming rules, with no per-wave rewards and no new economy tuning initially. **Proposed:** Goal credit goes to the last eligible opposing Player to strike the ball, if still in the Match; a self-hit or an unowned ball credits nobody, and self-damage earns no Goal. Assist rules and edge cases are decided at Arena integration. Free Battle keeps the template's Points-only policy; its gameplay is **Deferred**.
 
 ### Cosmetics
 
-The five Cosmetic Slots stay. Bats map to Equipment Skin and balls to Projectile Skin, with trails, KO effects and win effects in their own Slots, later.
+The five Cosmetic Slots stay. Bats map to Equipment Skin and balls to Projectile Skin, with trails, Goal effects and win effects in their own Slots, later.
 
 ## Inherited platform
 
@@ -81,18 +93,18 @@ Free Battle allows drop-in/drop-out play and rotates or resets maps on configure
 
 The lobby holds the Free Battle entry platform and the following, all reachable through UI:
 
-- **Cosmetics:** players equip one Cosmetic in each of five slots: equipment skin, projectile skin, trail, KO effect and win effect. The template provides the slots, saving and the equip UI. The cosmetics themselves and how a mode displays them are decided by each game. Gameplay-affecting equipment, such as different ball types, is also game-specific.
-- **Coins and Gacha:** Coins are earned in Arena, from Wins, KOs and game-defined Bounties, and from a Free Spin. A spin is earned for every 20 minutes spent in the server, up to 3 unused spins build up, and a game can add Cosmetics to the spin's prize pool. Players spend Coins on a Gacha draw for a random Cosmetic. Odds are shown, nothing is guaranteed, and a duplicate refunds some Coins by rarity. The template provides the draw, the spin, their server-side randomness and odds configuration; each game defines the pools, odds, prices and amounts.
-- **Leaderboards:** one board per stat, each in an all-time and a weekly version, ranking players across all servers. They are physical boards standing in the Lobby area, not a HUD window, and each board toggles between All-Time and Weekly. Initial stats are Wins (solo and team), Win Streak and KOs, all earned only in Arena. KOs only appear where a mode defines them. The weekly Win Streak is its own tracker. The week resets every Monday at 4:00 AM Philippine Time, and each Stat awards its own Titles to the top 100 players of each week, named for the Season, Stat and rank, such as S1 Champion #1, where each game names the Stat. A Season lasts 4 weeks and changes nothing else; a game can use it as a theme.
+- **Cosmetics:** players equip one Cosmetic in each of five slots: equipment skin, projectile skin, trail, Goal effect and win effect. The template provides the slots, saving and the equip UI. The cosmetics themselves and how a mode displays them are decided by each game. Gameplay-affecting equipment, such as different ball types, is also game-specific.
+- **Coins and Gacha:** Coins are earned in Arena, from Wins, Goals and game-defined Bounties, and from a Free Spin. A spin is earned for every 20 minutes spent in the server, up to 3 unused spins build up, and a game can add Cosmetics to the spin's prize pool. Players spend Coins on a Gacha draw for a random Cosmetic. Odds are shown, nothing is guaranteed, and a duplicate refunds some Coins by rarity. The template provides the draw, the spin, their server-side randomness and odds configuration; each game defines the pools, odds, prices and amounts.
+- **Leaderboards:** one board per stat, each in an all-time and a weekly version, ranking players across all servers. They are physical boards standing in the Lobby area, not a HUD window, and each board toggles between All-Time and Weekly. Initial stats are Wins (solo and team), Win Streak and Goals, all earned only in Arena. Goals only appear where a mode defines them. The weekly Win Streak is its own tracker. The week resets every Monday at 4:00 AM Philippine Time, and each Stat awards its own Titles to the top 100 players of each week, named for the Season, Stat and rank, such as S1 Champion #1, where each game names the Stat. A Season lasts 4 weeks and changes nothing else; a game can use it as a theme.
 - **Login Days:** a saved count of the different days a player has joined, with the day changing at 4:00 AM Philippine Time. Milestones grant Titles, whose names each game chooses. It is not ranked.
 - **Fair play:** Arena assigns opponents and teams randomly, and players cannot choose them. A Win against an opponent the player recently beat counts for less. Free Battle never grants Coins or Stats, so it can't be farmed for them.
 
 ## HUD layout
 
-- **Top strip:** reserved for Arena announcements and events, such as "Game starts in…", KOs, speed-up checkpoints, timers and the winner. Free Battle shows no timer or Points.
-- **Top right, player list:** replaces Roblox's default list and behaves like it. A round player icon button at the right end of the top bar, or Tab, shows and hides the whole list, and it starts hidden on touch devices. Each row shows the player's name and their saved Wins and KOs, sorted by Wins. The name area is where Titles, badges or custom nameplates go, and the look lives in one theme module. Clicking a row opens a menu beside it with the player's headshot, display name and @username, then View Profile, Add Friend (Unfriend when already friends) and Block (Unblock when blocked); friend and block actions use Roblox's own confirmation prompts, and the local player's own row offers View Profile only. Clicking the same row again, clicking elsewhere, hiding the list or the player leaving closes the menu.
-- **Center, profile window:** opened by View Profile. It shows the player's headshot, names and saved Solo Wins, Team Wins, Win Streak and KOs, updating live, and closes with its X button or when that player leaves.
-- **Top right, below the player list:** the KO feed, listing each Arena elimination for every Player. A row shows the killer and the victim, with the killer's KO count from 2 up, and outlines in red for the killer. A death with no credited killer reads "Name is out". Rows slide out after 5 seconds, and at most 5 show at once.
+- **Top strip:** reserved for Arena announcements and events, such as "Game starts in…", Goals, speed-up checkpoints, timers and the winner. Free Battle shows no timer or Points.
+- **Top right, player list:** replaces Roblox's default list and behaves like it. A round player icon button at the right end of the top bar, or Tab, shows and hides the whole list, and it starts hidden on touch devices. Each row shows the player's name and their saved Wins and Goals, sorted by Wins. The name area is where Titles, badges or custom nameplates go, and the look lives in one theme module. Clicking a row opens a menu beside it with the player's headshot, display name and @username, then View Profile, Add Friend (Unfriend when already friends) and Block (Unblock when blocked); friend and block actions use Roblox's own confirmation prompts, and the local player's own row offers View Profile only. Clicking the same row again, clicking elsewhere, hiding the list or the player leaving closes the menu.
+- **Center, profile window:** opened by View Profile. It shows the player's headshot, names and saved Solo Wins, Team Wins, Win Streak and Goals, updating live, and closes with its X button or when that player leaves.
+- **Top right, below the player list:** the Goal feed, listing each Arena elimination for every Player. A row shows the killer and the victim, with the killer's Goal count from 2 up, and outlines in red for the killer. A death with no credited killer reads "Name is out". Rows slide out after 5 seconds, and at most 5 show at once.
 - **Left edge, middle height:** one column of controls. The Auto Queue toggle shows in the Lobby and in Free Battle and hides during an Arena match. Session controls such as Exit and Auto Rejoin stack above it, shown only while the player is in that session.
 - **Toggles:** every on/off button keeps a neutral background with a green border when on and a red border when off, and its text says "On" or "Off" so the state never depends on color alone. Icon buttons that show or hide a panel, such as the player list button, stay gray or black and add a white border while the panel is shown.
 - **Lobby panel, left side:** Coins, Inventory, Quests, Profile, Store, Settings and Invite, stacked above the Auto Queue toggle. It is shown only in the lobby and hidden as soon as the player enters Free Battle or an Arena match, which also closes any window it opened. The template has Coins and Inventory so far. Each button opens a centered window with an X, and pressing the same button again closes it.

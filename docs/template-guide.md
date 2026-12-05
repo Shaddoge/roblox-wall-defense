@@ -12,7 +12,7 @@ Game-wide values live in config modules in `src/shared`. A service reads them an
 | --- | --- |
 | `ArenaModes` | The Arena Modes: players needed, team size, end condition, longest Match, speed-up checkpoints and optional Rounds (intermission and round timer) |
 | `MatchmakingConfig` | `DevAutoStart`: skip the queue, vote and reservation countdown to start a chosen mode directly |
-| `ArenaRewards` | Coins for finishing, winning, KOs and assists, with optional per-mode overrides |
+| `ArenaRewards` | Coins for finishing, winning, Goals and assists, with optional per-mode overrides |
 | `CosmeticCatalog`, `GachaConfig`, `Odds` | Cosmetic Slots and Rarities, Gacha Packs (price, odds, items) and the check that chances add up to 100 |
 | `FreeSpinConfig` | Spin interval, maximum spins held and the Prize pool |
 | `SeasonConfig`, `LeaderboardPrizes`, `LoginMilestones` | Season length, weekly Title Prizes per rank tier and Login Days milestones |
