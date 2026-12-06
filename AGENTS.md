@@ -56,6 +56,15 @@ Work only on the milestone marked **current** in `docs/roadmap.md`. The develope
 - The developer reviews diffs in Sublime Merge: keep each change scoped and reviewable.
 - Avoid repeated repository-wide scans, redundant investigation and long explanations.
 
+## Skills
+
+Roblox skills live in `.agents/skills/` (vendored from the `roblox-dev` plugin; see its `README.md`). Claude Code loads them as the `roblox-dev` plugin, Codex reads the folder directly.
+
+- They assume Module Loader and Vide/Charm, but this project uses Fusion. Never load the Vide skills (`vide`, `vide-charm`, `vide-performance`, `vide-ui-labs`; not vendored). Treat `game-architecture` as reference only. Apply the rest when relevant: Luau style, comments, performance, Rojo/pesde, testing and game UI design.
+- Load `luau-style-guide` and `code-comments` before editing Luau, once per session. Where a skill disagrees with this file or the repository docs, this file and the docs win.
+- Skill hooks and the `reviewer` subagent exist only in Claude Code. Other agents load the skills by hand and run the checks listed under Toolchain.
+- General-purpose skills (teaching, design, testing, debugging, review) are installed per user, not vendored. Use them selectively and do not duplicate their instructions.
+
 ## Approval and reporting
 
 - Propose first, then wait for approval: architectural changes, new dependencies, destructive operations, commits, pushes, publishing, production data.

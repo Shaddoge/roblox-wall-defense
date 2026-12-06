@@ -4,9 +4,9 @@
 
 Everything shared (project, architecture, toolchain, approvals, multi-agent rules) is in `AGENTS.md`. Keep this file to Claude-only preferences.
 
-## Skills built for another stack
+## Skills
 
-The `roblox-dev` skills assume Module Loader and Vide/Charm: skip the Vide skills (`vide`, `vide-charm`, `vide-performance`, `vide-ui-labs`), treat `game-architecture` as reference only, and apply the rest when relevant (Luau style, performance, Rojo/pesde, testing, game UI design). Load `luau-style-guide` and `code-comments` before editing Luau. Use installed Matt Pocock skills selectively for teaching, design, testing, debugging and review; avoid duplicating their instructions or invoking unnecessary skills.
+The skill rules are in `AGENTS.md` under Skills. Claude Code loads the `roblox-dev` skills from its installed plugin, so the copies in `.agents/skills/` are for Codex. Use installed Matt Pocock skills selectively.
 
 ## Models and usage
 
