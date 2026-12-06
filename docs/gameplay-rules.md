@@ -215,7 +215,7 @@ Run in a two-client Studio playtest with the Test Match set to Breakthrough unle
 
 **Match limits (Confirmed).** The Match runs through `ArenaService`. There is no Round timer and no timer display during play; only a hard Match time limit (`MatchSeconds`) that ends a too-long Match as a draw.
 
-**Ball speed (Confirmed values, Experimental tuning).** Initial base 40 studs/s, Strike multiplier 1.5 (initial Strike 60), neutral wall bounce decay 0, initial maximum 90, absolute ceiling 120. A Strike's speed comes from the effective base speed, never from the incoming speed. Neutral wall and corner reflections keep the current speed.
+**Ball speed (Confirmed values, Experimental tuning).** Initial base 40 studs/s, Strike multiplier 1.5 (initial Strike 60), neutral wall bounce decay 0, initial maximum 90, absolute ceiling 120. A Strike's speed comes from the effective base speed, never from the incoming speed. Neutral wall and corner reflections keep the current speed. A future Power Strike (2.25 times the base, milestone 0.5) is specified in [Future: Power Strike and Power Burst](#future-power-strike-and-power-burst-2026-12-06-for-05-the-parry-milestone); it is not built.
 
 | Seconds into the Round | Multiplier | Base | Strike | Maximum |
 | --- | --- | --- | --- | --- |
@@ -354,7 +354,31 @@ Pure pieces are checked with a throwaway Lune script; the rest in a two-client p
 
 ## Deferred pacing experiment: rally acceleration (2026-12-05)
 
-Not built, and not in 0.2. Raise the base speed by 5 studs/s every 10 seconds without damaging Wall contact, up to a maximum base speed of 60. Strike speed is `min(current base speed x 1.5, maximum projectile speed 90)`. The tier and timer reset on Wall damage and at elimination-round transitions; ordinary strikes and neutral wall bounces do not reset them. `BallSimulation.strikeSpeed(rules, baseSpeed?)` already takes a base speed for this. Arena contraction and persistent Wall HP stay the main progression; no extra speed per elimination until playtests show a need.
+Not built, and not in 0.2. Raise the base speed by 5 studs/s every 10 seconds without damaging Wall contact, up to a maximum base speed of 60. Strike speed is `min(current base speed x 1.5, maximum projectile speed 90)`. (Superseded by the 0.4 Speed Tiers above: the Tier resets only at a new Round, not on Wall damage.) The tier and timer reset on Wall damage and at elimination-round transitions; ordinary strikes and neutral wall bounces do not reset them. `BallSimulation.strikeSpeed(rules, baseSpeed?)` already takes a base speed for this. Arena contraction and persistent Wall HP stay the main progression; no extra speed per elimination until playtests show a need.
+
+## Future: Power Strike and Power Burst (2026-12-06, for 0.5, the parry milestone)
+
+Design only: nothing here is built, and there is no config key, remote or code for it yet. It is evaluated in 0.5 with the parry.
+
+**Power Strike speed (Reserved, Experimental).** `PowerStrikeSpeed = min(EffectiveBase * 2.25, EffectiveMax)`, 50% above a Normal Strike (1.5). Like a Normal Strike it ignores the incoming speed, so it never compounds. It does not raise Wall damage and is never unblockable: an opponent can return it, and a Normal Strike returned onto it drops the Ball to the Normal Strike speed, a Power Strike to the Power Strike speed. Neutral wall reflections keep the current speed. The aim rules (the 1v1 forward constraint) apply unchanged; no friction or angle-based momentum. It scales with the Speed Tier (above) with no second timer or second multiplier. Implementation will add one pure function beside `BallSimulation.strikeSpeed`, used by server, client prediction and rewind resimulation alike, with the Tier effective at the contact time.
+
+| Seconds into the Round | Base | Normal Strike | Power Strike | Maximum |
+| --- | --- | --- | --- | --- |
+| 0 | 40 | 60 | 90 | 90 |
+| 10 | 44 | 66 | 99 | 99 |
+| 20 | 48 | 72 | 108 | 108 |
+| 30 | 52 | 78 | 117 | 117 |
+| 40+ | 56 | 84 | 120 (126 capped) | 120 |
+
+Example at Tier 0: launch 40, Normal 60, Normal 60, Power 90, neutral bounce 90, Normal 60, neutral bounce 60.
+
+**Power Burst (Idea, tentative name, inspired by Omega Strikers' Core Flip).** Players gain Energy through play; a full meter allows a Power Burst. Used within an interaction range of the Ball, it stops the Ball and gives that Player a brief exclusive window to aim; their next manual Strike launches it at Power Strike speed, and opponents can intercept and return it. Wall damage is unchanged. Activation range, Energy gain, control duration, cooldown and expiry are **Open** and need a separate design and playtest. Not to be built before then: the Energy meter, activation, temporary possession, extra controls and empowered-strike networking.
+
+**Acceptance tests (when built).**
+- **E-1:** A Power Strike leaves at 90 at Tier 0 and scales with the Tier, never above the effective maximum.
+- **E-2:** Normal after Power gives the Normal speed; Power after Power gives the Power speed; nothing compounds.
+- **E-3:** Predicted and authoritative Power Strikes agree, including a rewind that crosses a Tier checkpoint.
+- **E-4:** Wall damage from a Power Strike equals a Normal Strike's.
 
 ## Future: Arena spectator view (2026-12-05, for 0.7)
 

@@ -39,7 +39,7 @@ Mechanics and acceptance tests are in [gameplay-rules.md](gameplay-rules.md). De
   - [ ] 6. Contraction from 8 down to 2: Layout swap during the intermission, persistent Wall HP, clockwise seating, stale-state invalidation.
   - [ ] 7. Speed Tiers: config, `BallSpeedTiers`, absolute ceiling, applied from the next launch or Strike, reset each Round.
   - [ ] 8. Latency validation, pacing log and tuning.
-- [ ] **0.5 — Experimental mechanics.** Evaluate parry, empowered strike and mobile aiming (ball speed tiers moved to 0.4).
+- [ ] **0.5 — Experimental mechanics.** Evaluate parry, empowered strike (Power Strike at 2.25 times base speed, via a Power Burst; design in [gameplay-rules.md](gameplay-rules.md#future-power-strike-and-power-burst-2026-12-06-for-05-the-parry-milestone)) and mobile aiming (ball speed tiers moved to 0.4).
 - [ ] **0.6 — Scaling.** Tune pacing and readability at 5 to 8 Participants and evaluate alternate geometry (the 5 to 8 Layouts themselves are built in 0.4).
 - [ ] **0.7 — Arena integration.** The Wall Defense mode, its `ArenaService` hooks and the Studio auto-start are built in 0.4. Remaining: register the real modes, queue and Rewards; practice while queued; Free Battle design; disconnect and requeue; repeated and isolated Sewdssions. Also: site the Arena near the Lobby with spectator walls, opaque low and half transparent high (see [gameplay-rules.md](docs/gameplay-rules.md#future-arena-spectator-view-2026-12-05-for-07)).
 - [ ] **0.8+ — Presentation and playtesting.** Custom R15 animations, Power Paddle and Energy Ball assets, Cosmetic presentation, onboarding and commercial validation.
