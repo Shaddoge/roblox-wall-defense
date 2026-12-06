@@ -28,4 +28,8 @@ Module.LaunchAt = "LaunchAt"
 Module.LaunchFrom = "LaunchFrom"
 Module.LaunchDirection = "LaunchDirection"
 
+-- The Speed Tier in force (a whole number from 0, see BallSpeedTiers), from
+-- which clients predict a Strike's speed
+Module.SpeedTier = "SpeedTier"
+
 return Module

@@ -30,6 +30,8 @@ local RunService = game:GetService("RunService")
 local Trove = require(ReplicatedStorage.Packages.trove)
 
 local BallSimulation = require(ReplicatedStorage.Shared.BallSimulation)
+local BallSpeedTiers = require(ReplicatedStorage.Shared.BallSpeedTiers)
+local CourtAttributes = require(ReplicatedStorage.Shared.CourtAttributes)
 local CourtBallMessage = require(ReplicatedStorage.Shared.CourtBallMessage)
 local PlayerAttributes = require(ReplicatedStorage.Shared.PlayerAttributes)
 local StrikeAim = require(ReplicatedStorage.Shared.StrikeAim)
@@ -69,6 +71,8 @@ type View = {
 	CourseId: number,
 	-- Of Polygon, as the server numbered its Panel changes
 	GeometryVersion: number,
+	-- Carries the Speed Tier attribute; nil when it had not replicated
+	Model: Model?,
 	Frame: CFrame,
 	FloorTop: number,
 	Polygon: BallSimulation.Polygon,
@@ -397,8 +401,14 @@ local function redirectState(view: View, state: BallSimulation.State, aim: Vecto
 	local courtAim = view.Frame:VectorToObjectSpace(aim)
 	-- The same resolution, speed and limit as the server's strike
 	local direction = StrikeAim.resolve(Vector2.new(courtAim.X, courtAim.Z), view.Aim)
-	local strikeSpeed = BallSimulation.strikeSpeed(WallDefenseConfig.Ball)
-	return direction ~= nil and BallSimulation.redirect(state, direction, strikeSpeed, WallDefenseConfig.Ball.MaxSpeed)
+	local model = view.Model
+	local tier = if model then model:GetAttribute(CourtAttributes.SpeedTier) else nil
+	local speeds = BallSpeedTiers.speeds(
+		WallDefenseConfig.Ball,
+		WallDefenseConfig.SpeedTiers,
+		if typeof(tier) == "number" then tier else 0
+	)
+	return direction ~= nil and BallSimulation.redirect(state, direction, speeds.Strike, speeds.Max)
 end
 
 --[[
@@ -831,6 +841,7 @@ local function createView(sync: CourtBallMessage.Sync)
 		FirstRequestId = firstRequestId,
 		CourseId = sync.CourseId,
 		GeometryVersion = sync.GeometryVersion,
+		Model = sync.Model,
 		Frame = sync.Frame,
 		FloorTop = sync.FloorTop,
 		Polygon = sync.Polygon,

@@ -241,7 +241,13 @@ function Module.new(context: ModeTypes.MatchContext): ModeTypes.ModeRules
 			local target = if credited ~= nil and table.find(seats, credited) ~= nil
 				then credited
 				else seats[random:NextInteger(1, #seats)]
+			-- Each Round starts again at Tier 0, before the first launch
+			court:SetSpeedTier(0)
 			court:Start(court:GetTerritoryOf(target))
+		end,
+
+		OnSpeedUp = function(level: number)
+			court:SetSpeedTier(level)
 		end,
 
 		OnActiveEnd = function()

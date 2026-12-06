@@ -17,6 +17,7 @@ export type CameraShakeProfile = {
 
 local ArenaLayout = require(script.Parent.ArenaLayout)
 local ArenaModes = require(script.Parent.ArenaModes)
+local BallSpeedTiers = require(script.Parent.BallSpeedTiers)
 
 export type TestMatchMode = "ClassicDefense" | "Breakthrough"
 
@@ -47,6 +48,10 @@ export type WallDefenseConfig = {
 		-- Largest sideways share of a launch direction; 0 launches straight
 		LaunchSpread: number,
 	},
+	-- Speed Tiers: each Round starts at Tier 0 and reaches the next one every
+	-- SecondsPerTier, up to the last. A Tier changes only the speed of later
+	-- launches and Strikes. Multipliers[1] is Tier 0 (see BallSpeedTiers).
+	SpeedTiers: BallSpeedTiers.SpeedTiers & { SecondsPerTier: number },
 	Strike: {
 		-- Horizontal distance from the Player to the ball's center
 		Radius: number,
@@ -235,6 +240,18 @@ export type WallDefenseConfig = {
 	},
 }
 
+local SPEED_TIERS = {
+	Multipliers = { 1.0, 1.1, 1.2, 1.3, 1.4 },
+	SecondsPerTier = 10,
+	AbsoluteMaxSpeed = 120,
+}
+
+-- Seconds into a Round at which each Tier after Tier 0 begins, for ArenaService
+local tierSeconds: { number } = {}
+for tier = 1, #SPEED_TIERS.Multipliers - 1 do
+	table.insert(tierSeconds, tier * SPEED_TIERS.SecondsPerTier)
+end
+
 local Module: WallDefenseConfig = {
 	Ball = {
 		Radius = 1.5,
@@ -248,6 +265,7 @@ local Module: WallDefenseConfig = {
 		RelaunchDelaySeconds = 1,
 		LaunchSpread = 0.35,
 	},
+	SpeedTiers = SPEED_TIERS,
 	Strike = {
 		Radius = 6,
 		CooldownSeconds = 0.4,
@@ -364,8 +382,9 @@ local Module: WallDefenseConfig = {
 		GatherSeconds = 3,
 		StrikeOverlapPractice = true,
 	},
-	-- SpeedUpSeconds stays empty until Speed Tiers replace ArenaService's
-	-- walk-speed reaction, since movement must be the same for everyone.
+	-- SpeedUpSeconds are the Speed Tiers' schedule. The mode's OnSpeedUp takes
+	-- over from ArenaService's walk-speed reaction, since movement must be the
+	-- same for everyone.
 	ArenaModes = {
 		ClassicDefense = {
 			Id = "ClassicDefense",
@@ -377,7 +396,7 @@ local Module: WallDefenseConfig = {
 			RulesId = "WallDefense",
 			EliminationKillsCharacter = false,
 			MatchSeconds = 300,
-			SpeedUpSeconds = {},
+			SpeedUpSeconds = tierSeconds,
 			Rounds = { IntermissionSeconds = 5, ResetDelaySeconds = 3, ResetCharacters = false },
 		},
 		Breakthrough = {
@@ -390,7 +409,7 @@ local Module: WallDefenseConfig = {
 			RulesId = "WallDefense",
 			EliminationKillsCharacter = false,
 			MatchSeconds = 300,
-			SpeedUpSeconds = {},
+			SpeedUpSeconds = tierSeconds,
 			Rounds = { IntermissionSeconds = 5, ResetDelaySeconds = 3, ResetCharacters = false },
 		},
 	},
@@ -449,6 +468,20 @@ if Module.Ball.StrikeSpeedMultiplier ~= Module.Ball.StrikeSpeedMultiplier or Mod
 end
 if Module.Ball.StrikeSpeedMultiplier == math.huge then
 	error("Wall Defense Ball StrikeSpeedMultiplier must be finite")
+end
+do
+	local tiers = Module.SpeedTiers
+	requirePositive(tiers.SecondsPerTier, "SpeedTiers SecondsPerTier")
+	requirePositive(tiers.AbsoluteMaxSpeed, "SpeedTiers AbsoluteMaxSpeed")
+	if tiers.AbsoluteMaxSpeed < Module.Ball.MaxSpeed then
+		error("Wall Defense SpeedTiers AbsoluteMaxSpeed must not be below Ball MaxSpeed")
+	end
+	for index, multiplier in tiers.Multipliers do
+		requirePositive(multiplier, `SpeedTiers Multipliers[{index}]`)
+	end
+	if tiers.Multipliers[1] ~= 1 then
+		error("Wall Defense SpeedTiers Multipliers[1] is Tier 0 and must be 1")
+	end
 end
 requirePositive(Module.Ball.RelaunchDelaySeconds, "Ball RelaunchDelaySeconds")
 requirePositive(Module.Simulation.MaxCatchUpSeconds, "Simulation MaxCatchUpSeconds")

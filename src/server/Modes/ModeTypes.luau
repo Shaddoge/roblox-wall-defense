@@ -57,6 +57,11 @@ export type ModeRules = {
 	-- RoundConfig.ResetCharacters = false: the survivors are placed again, not
 	-- respawned.
 	OnRoundEnd: ((outPlayer: Player?) -> ())?,
+	-- The Mode's SpeedUpSeconds checkpoint number `level` has passed (1 for
+	-- the first; each round starts again below it, see OnActiveStart). A mode
+	-- with this replaces ArenaService's walk-speed reaction, which would make
+	-- Participants' movement differ.
+	OnSpeedUp: ((level: number) -> ())?,
 }
 
 export type RulesFactory = (context: MatchContext) -> ModeRules

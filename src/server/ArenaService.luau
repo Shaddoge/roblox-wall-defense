@@ -296,6 +296,16 @@ local function onParticipantDied(player: Player)
 	QueueService.requeue(player)
 end
 
+-- A mode that handles speed-ups itself (OnSpeedUp) keeps every Participant's
+-- movement the same, so the walk-speed reaction applies only to the others
+local function walkSpeedAt(level: number): number
+	local rules = matchRules
+	if rules ~= nil and rules.OnSpeedUp ~= nil then
+		return BASE_WALK_SPEED
+	end
+	return BASE_WALK_SPEED + WALK_SPEED_PER_LEVEL * level
+end
+
 --[[
 	Watches the Participant's living character: moves it onto the Venue and
 	ends their Match when it dies. A Participant who was dead when the Match
@@ -312,7 +322,7 @@ local function enterCharacter(player: Player, character: Model)
 		onParticipantDied(player)
 	end)
 	-- A respawned Participant joins at the Match's current speed
-	humanoid.WalkSpeed = BASE_WALK_SPEED + WALK_SPEED_PER_LEVEL * speedLevel
+	humanoid.WalkSpeed = walkSpeedAt(speedLevel)
 
 	-- Each arrival takes the next spawn, so Participants never share one
 	placedCount += 1
@@ -361,8 +371,13 @@ local function onSpeedUp(level: number)
 	if currentSession == nil then
 		return
 	end
+	local rules = matchRules
+	if rules ~= nil and rules.OnSpeedUp ~= nil then
+		rules.OnSpeedUp(level)
+		return
+	end
 	for _, player in currentSession:GetParticipants() do
-		setWalkSpeed(player, BASE_WALK_SPEED + WALK_SPEED_PER_LEVEL * level)
+		setWalkSpeed(player, walkSpeedAt(level))
 	end
 end
 

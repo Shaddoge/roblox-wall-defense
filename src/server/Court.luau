@@ -25,6 +25,7 @@ local Trove = require(ReplicatedStorage.Packages.trove)
 
 local ArenaLayout = require(ReplicatedStorage.Shared.ArenaLayout)
 local BallSimulation = require(ReplicatedStorage.Shared.BallSimulation)
+local BallSpeedTiers = require(ReplicatedStorage.Shared.BallSpeedTiers)
 local CourtAttributes = require(ReplicatedStorage.Shared.CourtAttributes)
 local CourtBallMessage = require(ReplicatedStorage.Shared.CourtBallMessage)
 local StrikeAim = require(ReplicatedStorage.Shared.StrikeAim)
@@ -215,6 +216,8 @@ export type Court = typeof(setmetatable(
 		_RelaunchAt: number?,
 		-- The Territory the pending relaunch goes toward; nil is the default
 		_RelaunchToward: TerritoryId?,
+		-- Applies from the next launch or Strike (see SetSpeedTier)
+		_SpeedTier: number,
 		-- The direction chosen for the pending launch, shown to clients before it
 		-- happens; nil when the launch has not been planned (see _ScheduleLaunch)
 		_PlannedDirection: Vector2?,
@@ -353,6 +356,7 @@ local function newCourt(model: Model, geometry: Geometry): Court
 		_MissClock = nil,
 		_RelaunchAt = nil,
 		_RelaunchToward = nil,
+		_SpeedTier = 0,
 		_PlannedDirection = nil,
 		_Connection = nil,
 		_IsDestroyed = false,
@@ -536,6 +540,21 @@ function Module.GetPanelCount(self: Court, id: TerritoryId): number
 	local territory = self._TerritoryById[id]
 	local parts = if territory then self._PanelParts[territory.Side] else nil
 	return if parts then #parts else 0
+end
+
+--[[
+	Sets the Speed Tier, held within the table's Tiers. A Ball in flight keeps
+	its speed: the Tier is read at the next launch and the next Strike accepted.
+	Clients are told through the model, which replicates to a late joiner too.
+]]
+function Module.SetSpeedTier(self: Court, tier: number)
+	local tiers = WallDefenseConfig.SpeedTiers
+	self._SpeedTier = math.clamp(math.floor(tier), 0, BallSpeedTiers.maxTier(tiers))
+	self.Model:SetAttribute(CourtAttributes.SpeedTier, self._SpeedTier)
+end
+
+function Module.GetSpeeds(self: Court): BallSpeedTiers.Speeds
+	return BallSpeedTiers.speeds(WallDefenseConfig.Ball, WallDefenseConfig.SpeedTiers, self._SpeedTier)
 end
 
 --[[
@@ -841,10 +860,8 @@ function Module.TryStrike(
 
 	-- A 1v1 strike is resolved into the Player's cone before it moves the ball
 	local direction = StrikeAim.resolve(aim, self:GetAimRule(striker))
-	local strikeSpeed = BallSimulation.strikeSpeed(WallDefenseConfig.Ball)
-	if
-		direction == nil or not BallSimulation.redirect(ball, direction, strikeSpeed, WallDefenseConfig.Ball.MaxSpeed)
-	then
+	local speeds = self:GetSpeeds()
+	if direction == nil or not BallSimulation.redirect(ball, direction, speeds.Strike, speeds.Max) then
 		return "InvalidAim"
 	end
 
@@ -1150,11 +1167,10 @@ function Module._ClearLaunchPlan(self: Court)
 end
 
 function Module._Launch(self: Court, launchToward: TerritoryId?)
-	local config = WallDefenseConfig.Ball
 	local direction = self._PlannedDirection or self:_PickDirection(launchToward)
 	self:_ClearLaunchPlan()
 
-	self._Ball = BallSimulation.new(self._LaunchPosition, direction, config.LaunchSpeed)
+	self._Ball = BallSimulation.new(self._LaunchPosition, direction, self:GetSpeeds().Launch)
 	self._BallClock = self._Clock
 	self._MissClock = nil
 	self._RelaunchAt = nil
