@@ -47,6 +47,10 @@ type View = {
 	-- The first of this Player's requests sent during this generation; answers
 	-- to earlier ones belong to a Ball that has been replaced
 	FirstRequestId: number,
+	-- The server course last applied; local predictions do not change it
+	CourseId: number,
+	-- Of Polygon, as the server numbered its Panel changes
+	GeometryVersion: number,
 	Frame: CFrame,
 	FloorTop: number,
 	Polygon: BallSimulation.Polygon,
@@ -63,6 +67,8 @@ type View = {
 	-- Sent inputs, including swings that left the Ball on its course.
 	Pending: { [number]: { Predicted: boolean, ExpiresAt: number }? },
 	ActivePredictionId: number?,
+	-- The server course the active prediction replaced
+	PredictedFromCourseId: number?,
 	LastAnswerId: { [number]: number? },
 	RetrySyncAt: number?,
 	Ball: Part,
@@ -525,12 +531,24 @@ end
 
 -- Strikes sent for the previous generation can only be refused, so they stop
 -- holding back the new Ball's events.
-local function enterGeneration(view: View, generation: number)
+local function enterGeneration(view: View, generation: number, courseId: number)
 	view.Generation = generation
+	view.CourseId = courseId
 	view.FirstRequestId = lastSentRequestId + 1
 	table.clear(view.Pending)
 	view.ActivePredictionId = nil
-	CourtInputController.setStrikeContext({ CourtId = view.CourtId, Generation = generation })
+	CourtInputController.setStrikeContext({ CourtId = view.CourtId, Generation = generation, CourseId = courseId })
+end
+
+local function setServerCourse(view: View, courseId: number)
+	if courseId ~= view.CourseId then
+		view.CourseId = courseId
+		CourtInputController.setStrikeContext({
+			CourtId = view.CourtId,
+			Generation = view.Generation,
+			CourseId = courseId,
+		})
+	end
 end
 
 local function createView(sync: CourtBallMessage.Sync)
@@ -557,6 +575,8 @@ local function createView(sync: CourtBallMessage.Sync)
 		CourtId = sync.CourtId,
 		Generation = sync.Generation,
 		FirstRequestId = firstRequestId,
+		CourseId = sync.CourseId,
+		GeometryVersion = sync.GeometryVersion,
 		Frame = sync.Frame,
 		FloorTop = sync.FloorTop,
 		Polygon = sync.Polygon,
@@ -596,7 +616,11 @@ local function createView(sync: CourtBallMessage.Sync)
 	end)
 	folder.Parent = workspace
 	currentView = view
-	CourtInputController.setStrikeContext({ CourtId = sync.CourtId, Generation = sync.Generation })
+	CourtInputController.setStrikeContext({
+		CourtId = sync.CourtId,
+		Generation = sync.Generation,
+		CourseId = sync.CourseId,
+	})
 
 	-- A Court created in the same moment as its Sync can arrive before its model
 	-- has replicated, which reaches the client as nil. Ask again until it has.
@@ -608,6 +632,19 @@ local function createView(sync: CourtBallMessage.Sync)
 			end
 		end))
 	end
+end
+
+-- For StrikeTrace: how many Panels the client will treat as open Goal Areas
+local function countMissPanels(polygon: BallSimulation.Polygon): number
+	local count = 0
+	for _, segment in polygon do
+		for _, panel in segment.Panels do
+			if panel.Behavior == "Miss" then
+				count += 1
+			end
+		end
+	end
+	return count
 end
 
 local function onCourtBallMessage(message: CourtBallMessage.Message)
@@ -622,7 +659,13 @@ local function onCourtBallMessage(message: CourtBallMessage.Message)
 			"stateTime",
 			message.StateTime,
 			"sent",
-			message.SentTime
+			message.SentTime,
+			"course",
+			message.CourseId,
+			"geometry",
+			message.GeometryVersion,
+			"missPanels",
+			if message.Kind == "Sync" then countMissPanels(message.Polygon) else nil
 		)
 	end
 	if message.Kind == "Sync" then
@@ -663,7 +706,7 @@ local function onCourtBallMessage(message: CourtBallMessage.Message)
 		if event.CourtId ~= view.CourtId or event.Generation < view.Generation then
 			ignoredReason = "EarlierGeneration"
 		elseif event.Generation > view.Generation then
-			enterGeneration(view, event.Generation)
+			enterGeneration(view, event.Generation, event.CourseId)
 		end
 	end
 	local origin = message.Origin
@@ -717,9 +760,17 @@ local function onCourtBallMessage(message: CourtBallMessage.Message)
 	end
 	local event = message :: CourtBallMessage.Event
 
+	-- A WallBroken brings its own change; any other jump means this client
+	-- missed one and simulates the wrong walls until a Sync replaces them
+	local expectedGeometry = if event.Kind == "WallBroken" then view.GeometryVersion + 1 else view.GeometryVersion
+	if event.GeometryVersion > expectedGeometry then
+		view.RetrySyncAt = view.RetrySyncAt or os.clock()
+	end
+
 	-- Not a change of course: the ball only meets a different rule at that Wall from
 	-- now on, whichever course it is on
 	if event.Kind == "WallBroken" then
+		view.GeometryVersion = math.max(view.GeometryVersion, event.GeometryVersion)
 		local side = event.Side
 		local panel = event.Panel
 		if side ~= nil and panel ~= nil then
@@ -746,19 +797,27 @@ local function onCourtBallMessage(message: CourtBallMessage.Message)
 		view.PulseUntil = 0
 		view.Trace.Comparison = nil
 		setCourse(view, event.Position, Vector2.zero, stateTime, received, false, math.huge, event.TraceStamp)
+		setServerCourse(view, event.CourseId)
 		return
 	end
 
 	--[[
-		While a predicted strike is unanswered, a Bounce, WallHit or Miss comes from the
-		course the strike replaced: the server sends its Strike before any event
-		of the new course, on the same remote. That Strike already includes them,
-		so applying one would only undo the prediction until it arrives. A Miss
-		the strike came too late to save is answered by a Correct that slides the
-		ball there instead.
+		While a predicted strike is unanswered, a Bounce, WallHit or Miss on the
+		course the strike replaced only continues that course. The server's
+		Strike already includes them, so applying one would undo the prediction
+		until the answer arrives. A Miss the strike came too late to save is
+		answered by a Correct that slides the ball there instead. An event on a
+		later course, such as the Miss replayed after another Player's Strike,
+		is applied.
 	]]
-	local isStaleEvent = event.Kind == "Bounce" or event.Kind == "WallHit" or event.Kind == "Miss"
-	if isStaleEvent and view.ActivePredictionId ~= nil then
+	local isContinuation = event.Kind == "Bounce" or event.Kind == "WallHit" or event.Kind == "Miss"
+	local predictedFrom = view.PredictedFromCourseId
+	if
+		isContinuation
+		and view.ActivePredictionId ~= nil
+		and predictedFrom ~= nil
+		and event.CourseId <= predictedFrom
+	then
 		if StrikeTrace.isEnabled() then
 			StrikeTrace.log(
 				"C",
@@ -767,6 +826,10 @@ local function onCourtBallMessage(message: CourtBallMessage.Message)
 				event.Kind,
 				"viewer",
 				player.UserId,
+				"course",
+				event.CourseId,
+				"predictedFrom",
+				predictedFrom,
 				"sent",
 				event.SentTime,
 				"stateTime",
@@ -796,6 +859,7 @@ local function onCourtBallMessage(message: CourtBallMessage.Message)
 	end
 	local cursorBefore = getCursorClock(view)
 	setCourse(view, event.Position, event.Velocity, stateTime, received, isBlended, maxBlendedStuds, event.TraceStamp)
+	setServerCourse(view, event.CourseId)
 	-- After an unpredicted input, a ricochet can still provide the actual
 	-- client baseline for measuring the difference when the answer arrives.
 	local comparison = view.Trace.Comparison
@@ -845,6 +909,8 @@ local function onCourtBallMessage(message: CourtBallMessage.Message)
 			player.UserId,
 			"kind",
 			event.Kind,
+			"course",
+			event.CourseId,
 			"sent",
 			event.SentTime,
 			"stateTime",
@@ -930,6 +996,7 @@ local function onStrikeSent(aim: Vector3, clickTime: number, requestId: number)
 	view.Pending[requestId] = { Predicted = predicted, ExpiresAt = os.clock() + PREDICTION_TIMEOUT_SECONDS }
 	if predicted then
 		view.ActivePredictionId = requestId
+		view.PredictedFromCourseId = view.CourseId
 	end
 end
 

@@ -203,7 +203,7 @@ Not exact authority over a client-owned character: the server only notices a mov
 
 ## Temporal synchronization review (2026-12-06, proposed)
 
-**Milestone 0.4 status.** Step 1 diagnostics and the nearly still and 4G measurements are recorded in [the playtest log](playtest-log.md). Two Studio clients verified Step 2A course timestamps, Step 2B cursor targets, and Step 3A request ownership with network emulation. Step 3B.1 (stale-context rejection) passed its solo Studio acceptance test. The rest of 3B, 3C, and Steps 4 through 7 await review.
+**Milestone 0.4 status.** Step 1 diagnostics and the nearly still and 4G measurements are recorded in [the playtest log](playtest-log.md). Two Studio clients verified Step 2A course timestamps, Step 2B cursor targets, and Step 3A request ownership with network emulation. Step 3B.1 (stale-context rejection) passed its solo Studio acceptance test. Step 3B.2 (geometry identity and course ids) passed the solo regression and the two-client closed-Territory check; its strike-course trace is not yet checked with two Players striking. 3C and Steps 4 through 7 await review.
 
 ### Step 2A — Authoritative Ball state time
 
@@ -223,7 +223,7 @@ Every sent swing carries an increasing integer RequestId for that player's conne
 
 Each client records which outstanding requests actually redirected its Ball. A peer Strike adopts the peer's course and plays its feedback while the local request remains outstanding. Each answer retires its matching local entry. The active view suppresses repeated responses from the same sender using the increasing IDs. A predicted rejection without a snapshot requests Sync if that prediction still drives the Ball. Unanswered inputs expire after one second, checked from render as well as input. Sync recovery retries every 0.6 s until the view is replaced or destroyed.
 
-The next proposed slices are 3B for Court/Rally identity, geometry and authoritative course ordering, then 3C for rebuilding compatible pending redirects after an authoritative update.
+The next slices were 3B for Court/Rally identity (3B.1), geometry and authoritative course ordering (3B.2), then 3C for rebuilding compatible pending redirects after an authoritative update.
 
 ### Step 3B.1 — Reject a Strike made for an earlier context
 
@@ -234,6 +234,25 @@ The client sends and predicts Strikes only once a Sync has named the Court and g
 Assumptions: Court IDs need to be unique only within one server. A Malformed rejection still receives a Correct, as before.
 
 **Acceptance test (Studio, solo, StrikeTrace off).** In a one-player Solo Practice playtest, run `workspace:SetAttribute("StrikeFixtureStaleContext", true)` in the server Command Bar. `StrikeReproHarness` schedules the client's normal fixture swing and holds its request 2.5 s on the client (`StrikeFixtureHoldSeconds`). Meanwhile it relaunches the Ball, respawns the character, or moves the Player to a new Solo Practice Court. Each trial checks that the held request returns `StaleContext` and causes no Strike, Ball movement, or generation change. A fresh click 0.1 s later, inside the server cooldown, must return `Struck`. A fourth trial runs the Ball into the Miss wall past the Player. The click lands 40 ms before the Miss and arrives after it, within the rewind. The trial checks that it saves the Ball on the same generation and cancels the relaunch. The Output prints PASS or FAIL per trial and a total.
+
+### Step 3B.2 — Geometry identity and course ids (approved 2026-12-06)
+
+**Found before the change.** `Court:CloseTerritory` makes an eliminated Player's broken Panels reflect again, but no message told clients, so in a Match of three or more each client kept those Panels as Goal Areas and drew the relaunched Ball passing through until a server event corrected it. A rewind replayed history with the current Polygon, so a Panel change inside the window was applied to flight before it. The client's filter for outdated events dropped every Bounce, WallHit and Miss while a prediction was unanswered, with no way to tell which course an event continued.
+
+**Geometry.** `Court` keeps a production `GeometryVersion` (it was trace-only) and the Court clock from which the current geometry applies. `_ChangeGeometry`, called by `BreakPanel`, `CloseTerritory` and the Studio fixture's `prepareCourt` before a Panel's behavior changes, advances the version, sets that clock to the Ball's clock and records the Ball's state there as a rewind baseline. `TryStrike` clamps its sample to no earlier than that clock, as it already did for the generation: a strike clicked just before a Panel change is judged just after it, not refused, since the Ball the Player saw is still the same Ball. Every Sync and Event names the geometry version. When a Territory closes, `CourtBallService` sends each subscriber a fresh Sync, as for a clock reset, which rebuilds the client's Polygon and Panel feedback. A client that receives an event whose version is ahead of its own (beyond the one change a WallBroken brings) asks for a Sync.
+
+**Course ids.** `Court:GetCourseId` advances with every course the server announces that a client cannot simulate for itself: a launch, an accepted Strike (including the Miss its replay finds) and a Stop, so also every new generation. Bounces, WallHits and a natural Miss keep it. Every Sync and Event names it; a Correct names the current one. Each history entry records the id it belongs to. The client keeps the last applied server course (local predictions do not change it), records it when it predicts a Strike, and while that prediction is unanswered drops only Bounce, WallHit and Miss events on that course or an older one. Strike and Correct answers are always applied. In practice this matches the earlier filter (another Player's Strike already ended the wait), but it now says which course was replaced, which Step 3C needs to rebuild pending predictions.
+
+**Base course in the request (trace only).** A Strike request sends the client's last server course after the character. A non-integer value is Malformed. The server does not use it to judge: with StrikeTrace on, the decision line logs `baseCourse`, `sampledCourse` (the course of the history entry the strike was judged on), `currentCourse` and `courseRelation` (Same, Behind or Ahead). Behind means the course changed between what the client last had and the strike's moment, by the Player's own earlier Strike or another Player's.
+
+**Open decision.** Whether to refuse a strike aimed at a course another Player has since replaced (a `StaleCourse` refusal, the conservative rule in the review below, which can favor lower latency) waits for two-client measurements in 0.4 step 8. Until then such a strike is judged against the new course, as before.
+
+**Assumptions.** RemoteEvent messages arrive reliably and in order (checked against the Roblox `UnreliableRemoteEvent` reference, which contrasts itself with RemoteEvent on both), so no per-message sequence number is added. A Panel change during a pending Miss's save window moves the rewind barrier past the Miss, so that save is refused as Missed; breaks wait for a committed Wall hit, so this needs two Walls struck within the rewind window. Rebuilding pending predictions after an authoritative update is Step 3C.
+
+**Acceptance tests (Studio).** Results are in the [playtest log](playtest-log.md#2026-12-06--step-3b2-geometry-identity-and-course-ids).
+- *Regression, solo (passed):* the 3B.1 stale-context test above still passes 4/4.
+- *Closed Territory, two or more clients, network emulation on (passed):* in a running Test Match, run `workspace:SetAttribute("StrikeFixtureClosedTerritory", true)` in the server Command Bar and leave the clients idle. `StrikeReproHarness` turns StrikeTrace on, breaks every Panel of the last open Territory, closes it, prints the geometry version and Miss Panel count the clients should have, then launches the Ball at that side with no Sync of its own. The server prints PASS if the Ball's first contact with that side is a Bounce. On each client, the Sync line logs the printed `geometry` and `missPanels`, and the Bounce off that side logs `blended=true` with an `error` like the later Bounces' (a few studs under emulation). A client still treating the side as a Goal Area would have run the Ball past the wall for the message's age, an error of about twice that travel. Restart the Test Match afterwards; the fixture closes a Territory the rules still count as alive.
+- *Two-client trace (not run):* in an ordinary rally, decision lines log `courseRelation=Same` for a strike on the course the client had and `Behind` after an intervening Strike.
 
 ### What the latest trace establishes
 

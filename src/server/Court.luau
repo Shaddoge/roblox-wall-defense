@@ -117,6 +117,8 @@ type PendingHit = {
 type Course = {
 	-- On the Court's simulation clock
 	Clock: number,
+	-- The Court's course id when it was recorded (see GetCourseId)
+	CourseId: number,
 	Position: Vector2,
 	-- Zero while the ball is stopped
 	Velocity: Vector2,
@@ -196,7 +198,12 @@ export type Court = typeof(setmetatable(
 		-- The Court clock when the current generation began; no rewind reaches before it
 		_GenerationClock: number,
 		_TraceEpoch: number,
-		_TraceGeometryVersion: number,
+		-- Advances whenever a Panel's behavior changes (see _ChangeGeometry)
+		_GeometryVersion: number,
+		-- The Court clock from which the current geometry applies; no rewind reaches before it
+		_GeometryClock: number,
+		-- Advances with each course the server announces (see GetCourseId)
+		_CourseId: number,
 		-- Oldest first
 		_PendingHits: { PendingHit },
 		_LastStriker: Player?,
@@ -333,7 +340,9 @@ local function newCourt(model: Model, geometry: Geometry): Court
 		_Generation = 1,
 		_GenerationClock = 0,
 		_TraceEpoch = nextTraceEpoch(),
-		_TraceGeometryVersion = 0,
+		_GeometryVersion = 0,
+		_GeometryClock = 0,
+		_CourseId = 0,
 		_PendingHits = {},
 		_LastStriker = nil,
 		_LastStrikeClock = nil,
@@ -573,7 +582,7 @@ function Module.GetTraceStamp(self: Court, stateClock: number?): StrikeTrace.Sta
 	local referenceClock = self._Clock + self._Accumulator
 	return {
 		Epoch = self._TraceEpoch,
-		GeometryVersion = self._TraceGeometryVersion,
+		GeometryVersion = self._GeometryVersion,
 		StateClock = stateClock or self._BallClock,
 		ReferenceClock = referenceClock,
 		ReferenceServerTime = self._ClockOrigin + referenceClock,
@@ -600,7 +609,37 @@ end
 function Module._AdvanceGeneration(self: Court)
 	self._Generation += 1
 	self._GenerationClock = self._Clock
+	self._CourseId += 1
 	self._TraceEpoch = nextTraceEpoch()
+end
+
+--[[
+	The id of the Ball's current course. It advances on a launch, an accepted
+	Strike and a Stop, the changes a client cannot simulate for itself, and
+	stays the same through Bounces, WallHits and a Miss. Every message names
+	it, so a client can tell which course an event continues.
+]]
+function Module.GetCourseId(self: Court): number
+	return self._CourseId
+end
+
+--[[
+	Advances whenever a Panel starts or stops reflecting. Every message names
+	it, so a client that missed a change can ask for a Sync.
+]]
+function Module.GetGeometryVersion(self: Court): number
+	return self._GeometryVersion
+end
+
+--[[
+	Call before changing a Panel's behavior. The Ball's next step already uses
+	the new geometry, so its state is recorded as a rewind baseline: no rewind
+	replays earlier flight against walls that were not there yet.
+]]
+function Module._ChangeGeometry(self: Court)
+	self._GeometryVersion += 1
+	self._GeometryClock = self._BallClock
+	self:_Record(self._BallClock, self._Ball.Position, self._Ball.Velocity)
 end
 
 function Module.GetBallSnapshot(self: Court): BallSnapshot
@@ -685,7 +724,9 @@ end
 	ball where it was then: the range is checked against the ball's position at
 	that moment, the ball is redirected from there, and the new course is
 	carried forward to now. A ball that was stopped at that moment is struck as
-	it starts moving. BallStruck fires with the ball's state now.
+	it starts moving. The rewind never reaches back before the current
+	generation began or the last Panel change. BallStruck fires with the
+	ball's state now, on a new course id.
 
 	A strike clicked before a miss saves the ball even when it arrives after
 	the miss: the relaunch is canceled and clients, already sent the Miss, are
@@ -742,8 +783,13 @@ function Module.TryStrike(
 	-- Written as not (>=) so a NaN counts as no rewind
 	local rewind = if rewindSeconds >= 0 then math.min(rewindSeconds, WallDefenseConfig.Strike.MaxRewindSeconds) else 0
 	-- The ball was last simulated at the Clock, up to a step before real time.
-	-- A rewind never reaches the Ball this generation replaced.
-	local sampleClock = math.max(math.min(self._Clock, self._Clock + self._Accumulator - rewind), self._GenerationClock)
+	-- A rewind never reaches the Ball this generation replaced, nor the walls
+	-- before the last Panel change.
+	local sampleClock = math.max(
+		math.min(self._Clock, self._Clock + self._Accumulator - rewind),
+		self._GenerationClock,
+		self._GeometryClock
+	)
 	if trace ~= nil then
 		trace.UsedRewind = rewind
 		trace.SampleClock = sampleClock
@@ -762,12 +808,14 @@ function Module.TryStrike(
 	if lastStrikeClock ~= nil and sampleClock < lastStrikeClock then
 		return "Stale"
 	end
-	local ball, strikeClock = self:_GetBallAt(sampleClock)
+	local ball, strikeClock, sampledCourseId = self:_GetBallAt(sampleClock)
 	-- The tolerance keeps a hit the client drew at the ring's edge from being
 	-- lost to rounding or a few milliseconds of clock error
 	local threshold = WallDefenseConfig.Strike.Radius + WallDefenseConfig.Strike.ServerToleranceStuds
 	if trace ~= nil then
 		trace.Threshold = threshold
+		trace.SampledCourseId = sampledCourseId
+		trace.CurrentCourseId = self._CourseId
 		if ball ~= nil then
 			trace.StrikeClock = strikeClock
 			trace.SampledPosition = ball.Position
@@ -794,6 +842,7 @@ function Module.TryStrike(
 		return "InvalidAim"
 	end
 
+	self._CourseId += 1
 	-- The history after the strike belongs to a course that never happened
 	local history = self._History
 	while #history > 0 and history[#history].Clock > strikeClock do
@@ -880,8 +929,8 @@ function Module.Stop(self: Court)
 	self._RelaunchToward = nil
 	table.clear(self._PendingHits)
 	self._PendingGoal = nil
-	self:_Record(self._Clock, position, Vector2.zero)
 	self:_AdvanceGeneration()
+	self:_Record(self._Clock, position, Vector2.zero)
 	self.BallStopped:Fire(position, self:GetTraceStamp(), self._ClockOrigin + self._BallClock)
 end
 
@@ -924,8 +973,8 @@ function Module.BreakPanel(self: Court, id: TerritoryId, panel: number)
 	if self._Polygon[territory.Side].Panels[panel].Behavior == "Miss" then
 		return
 	end
+	self:_ChangeGeometry()
 	BallSimulation.setPanelBehavior(self._Polygon, territory.Side, panel, "Miss")
-	self._TraceGeometryVersion += 1
 
 	for _, part in parts do
 		-- Taken first, since the base remembers whether the part collided
@@ -969,7 +1018,7 @@ function Module.CloseTerritory(self: Court, id: TerritoryId)
 	end
 
 	territory.IsClosed = true
-	self._TraceGeometryVersion += 1
+	self:_ChangeGeometry()
 	local pendingHits = self._PendingHits
 	for index = #pendingHits, 1, -1 do
 		if pendingHits[index].TerritoryId == id then
@@ -1058,8 +1107,8 @@ function Module._Launch(self: Court, launchToward: TerritoryId?)
 	-- A new ball has no striker, and no strike on it can come before the launch
 	self._LastStriker = nil
 	self._LastStrikeClock = nil
-	self:_Record(self._Clock, self._Ball.Position, self._Ball.Velocity)
 	self:_AdvanceGeneration()
+	self:_Record(self._Clock, self._Ball.Position, self._Ball.Velocity)
 	self.BallLaunched:Fire(
 		self._Ball.Position,
 		self._Ball.Velocity,
@@ -1071,7 +1120,7 @@ end
 -- Notes a change of the ball's course for rewinding, and forgets what no rewind can reach
 function Module._Record(self: Court, clock: number, position: Vector2, velocity: Vector2)
 	local history = self._History
-	table.insert(history, { Clock = clock, Position = position, Velocity = velocity })
+	table.insert(history, { Clock = clock, CourseId = self._CourseId, Position = position, Velocity = velocity })
 
 	-- The oldest course stays as the base for a rewind that lands just after the cutoff
 	local cutoff = self._Clock - WallDefenseConfig.Strike.MaxRewindSeconds - WallDefenseConfig.Simulation.StepSeconds
@@ -1199,7 +1248,7 @@ end
 	than asked if the ball was stopped then (it is taken as it starts moving
 	again) or the history does not reach back that far. Nil if it never moved.
 ]]
-function Module._GetBallAt(self: Court, clock: number): (BallSimulation.State?, number)
+function Module._GetBallAt(self: Court, clock: number): (BallSimulation.State?, number, number?)
 	local history = self._History
 	local index = 1
 	for candidate = #history, 1, -1 do
@@ -1214,13 +1263,13 @@ function Module._GetBallAt(self: Court, clock: number): (BallSimulation.State?, 
 		course = history[index + 1]
 	end
 	if course == nil then
-		return nil, clock
+		return nil, clock, nil
 	end
 
 	local atClock = math.max(course.Clock, clock)
 	local state: BallSimulation.State = { Position = course.Position, Velocity = course.Velocity }
 	BallSimulation.step(state, atClock - course.Clock, self._Polygon, WallDefenseConfig.Ball)
-	return state, atClock
+	return state, atClock, course.CourseId
 end
 
 function Module._OnHeartbeat(self: Court, serverTime: number)
@@ -1243,8 +1292,8 @@ function Module._OnHeartbeat(self: Court, serverTime: number)
 		self._LastClockResetAt = serverTime
 		self._DroppedSeconds += dropped
 		table.clear(self._History)
-		self:_Record(self._Clock, self._Ball.Position, self._Ball.Velocity)
 		self:_AdvanceGeneration()
+		self:_Record(self._Clock, self._Ball.Position, self._Ball.Velocity)
 		if StrikeTrace.isEnabled() then
 			StrikeTrace.log(
 				"S",

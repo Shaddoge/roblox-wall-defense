@@ -93,7 +93,16 @@ local function sendStrike(direction: Vector3?, holdSeconds: number?)
 	local position = root.Position
 	local character = player.Character
 	local function fire()
-		remote:FireServer(direction, clickTime, position, requestId, context.CourtId, context.Generation, character)
+		remote:FireServer(
+			direction,
+			clickTime,
+			position,
+			requestId,
+			context.CourtId,
+			context.Generation,
+			character,
+			context.CourseId
+		)
 	end
 	if holdSeconds then
 		task.delay(holdSeconds, fire)
@@ -297,9 +306,9 @@ local function setUpAsync()
 end
 
 --[[
-	Sets the Court and Ball generation that strike requests name, from what
-	CourtBallController is drawing. Nil stops strikes being sent, since the
-	server could only refuse them.
+	Sets the Court, Ball generation and server course that strike requests
+	name, from what CourtBallController is drawing. Nil stops strikes being
+	sent, since the server could only refuse them.
 ]]
 function Module.setStrikeContext(context: CourtBallMessage.Context?)
 	strikeContext = context

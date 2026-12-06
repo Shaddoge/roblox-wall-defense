@@ -48,6 +48,9 @@ export type CourtTrace = {
 	CurrentPosition: Vector2?,
 	Distance: number?,
 	Threshold: number?,
+	-- The course the sampled state belongs to, and the Court's latest
+	SampledCourseId: number?,
+	CurrentCourseId: number?,
 }
 
 local Module = {}

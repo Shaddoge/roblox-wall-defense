@@ -12,6 +12,10 @@
 
 		workspace:SetAttribute("StrikeFixtureStaleContext", true)
 
+	The closed-Territory check runs in a Test Match with two or more Players:
+
+		workspace:SetAttribute("StrikeFixtureClosedTerritory", true)
+
 	It reaches into the Court's private state on purpose; it is a test tool,
 	not an API.
 ]]
@@ -46,6 +50,9 @@ local PINNED_SPEED = 0.01
 local EDGE_REQUEST_ATTRIBUTE = "StrikeFixtureDistance"
 local OVERLAP_REQUEST_ATTRIBUTE = "StrikeFixtureOverlap"
 local STALE_CONTEXT_REQUEST_ATTRIBUTE = "StrikeFixtureStaleContext"
+local CLOSED_TERRITORY_REQUEST_ATTRIBUTE = "StrikeFixtureClosedTerritory"
+-- Long enough for a launch to cross the Court and bounce off the closed side
+local CLOSED_TERRITORY_WATCH_SECONDS = 3
 local SWING_AT_ATTRIBUTE = "StrikeFixtureSwingAt"
 -- Read by the client's fixture swing: how long to hold its request before sending
 local HOLD_ATTRIBUTE = "StrikeFixtureHoldSeconds"
@@ -218,12 +225,12 @@ function Module.prepareCourt(court: Court.Court)
 			end
 		end
 	end
+	court:_ChangeGeometry()
 	for _, side in court._Polygon do
 		for _, panel in side.Panels do
 			panel.Behavior = "Reflect"
 		end
 	end
-	court._TraceGeometryVersion += 1
 	table.clear(court._PendingHits)
 	court._PendingGoal = nil
 end
@@ -275,6 +282,74 @@ local function overlap()
 	first:SetAttribute(SWING_AT_ATTRIBUTE, firstSwingAt)
 	second:SetAttribute(SWING_AT_ATTRIBUTE, firstSwingAt + 0.08)
 	print("[StrikeFixture] Overlap scheduled. Walls reflect for this round. Leave both clients idle.")
+end
+
+local function countMissPanels(court: any): number
+	local count = 0
+	for _, side in court._Polygon do
+		for _, panel in side.Panels do
+			if panel.Behavior == "Miss" then
+				count += 1
+			end
+		end
+	end
+	return count
+end
+
+--[[
+	Breaks every Panel of the last open Territory, closes it, then launches
+	the Ball at that side with no Sync of its own, so the clients' walls come
+	only from the Sync that closing sends. The Ball must bounce on the server,
+	and each client must draw the bounce without a correction.
+]]
+local function closedTerritoryAsync()
+	local players = Players:GetPlayers()
+	assert(#players >= 2, "Run the closed-Territory fixture in a Test Match with two or more Players")
+	local court = CourtActionGuard.getCourt(players[1]) :: any
+	assert(court ~= nil, "Wait until the Test Match has placed its Players in a Court")
+	local territory = nil
+	for _, candidate in court._Territories do
+		if not candidate.IsClosed then
+			territory = candidate
+		end
+	end
+	assert(territory ~= nil, "The Court has no open Territory left to close")
+
+	disconnectAll()
+	workspace:SetAttribute("StrikeTrace", true)
+	for panel in court._Polygon[territory.Side].Panels do
+		court:BreakPanel(territory.Id, panel)
+	end
+	task.wait(SYNC_SETTLE_SECONDS)
+	court:CloseTerritory(territory.Id)
+	print(
+		`[StrikeFixture] Closed Territory {territory.Id} (side {territory.Side}). Each client's Sync should log`
+			.. ` geometry={court:GetGeometryVersion()} missPanels={countMissPanels(court)}. Leave both clients idle.`
+	)
+	task.wait(SYNC_SETTLE_SECONDS)
+
+	-- Only the first contact with the closed side counts: later flight can
+	-- reach other Walls, whose events this check is not about
+	local contact: string? = nil
+	local connection = court.BallEvent:Connect(function(event)
+		if contact == nil and event.Side == territory.Side then
+			contact = event.Kind
+		end
+	end)
+	court:_Launch(territory.Id)
+	local deadline = os.clock() + CLOSED_TERRITORY_WATCH_SECONDS
+	while contact == nil and os.clock() < deadline do
+		task.wait()
+	end
+	connection:Disconnect()
+	local verdict = if contact == "Bounce" then "PASS" else "FAIL"
+	print(
+		`[StrikeFixture] Closed Territory {verdict} on the server: first contact with side {territory.Side}`
+			.. ` was {contact or "none"}. On each client, that Bounce should log blended=true and an error`
+			.. " like the later Bounces'; walls missing the change would show about twice the travel during"
+			.. " the message's age, unblended."
+			.. " Restart the Test Match after."
+	)
 end
 
 local function resyncViewers(court: Court.Court)
@@ -603,6 +678,18 @@ function Module.start()
 		task.spawn(function()
 			local ok, message = pcall(runStaleContextAsync)
 			isStaleContextRunning = false
+			if not ok then
+				warn(`[StrikeFixture] {message}`)
+			end
+		end)
+	end)
+	workspace:GetAttributeChangedSignal(CLOSED_TERRITORY_REQUEST_ATTRIBUTE):Connect(function()
+		if workspace:GetAttribute(CLOSED_TERRITORY_REQUEST_ATTRIBUTE) ~= true then
+			return
+		end
+		workspace:SetAttribute(CLOSED_TERRITORY_REQUEST_ATTRIBUTE, nil)
+		task.spawn(function()
+			local ok, message = pcall(closedTerritoryAsync)
 			if not ok then
 				warn(`[StrikeFixture] {message}`)
 			end

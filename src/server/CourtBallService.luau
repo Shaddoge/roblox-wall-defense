@@ -57,6 +57,8 @@ local function sendEvent(
 		Kind = kind,
 		CourtId = court.Id,
 		Generation = court:GetGeneration(),
+		CourseId = court:GetCourseId(),
+		GeometryVersion = court:GetGeometryVersion(),
 		Side = side,
 		Panel = panel,
 		Position = position,
@@ -79,6 +81,8 @@ local function sendEvent(
 			origin.RequestId,
 			"kind",
 			kind,
+			"course",
+			message.CourseId,
 			"sent",
 			message.SentTime,
 			"stateTime",
@@ -96,6 +100,8 @@ local function sendSync(player: Player, court: Court.Court)
 		Kind = "Sync",
 		CourtId = court.Id,
 		Generation = court:GetGeneration(),
+		CourseId = court:GetCourseId(),
+		GeometryVersion = court:GetGeometryVersion(),
 		Frame = snapshot.Frame,
 		Model = court.Model,
 		Aim = court:GetAimRule(player),
@@ -155,6 +161,13 @@ local function subscribe(player: Player, court: Court.Court)
 		sendEvent(player, court, "Stop", position, Vector2.zero, nil, nil, stateTime, stamp)
 	end)
 	trove:Connect(court.ClockReset, function()
+		if CourtActionGuard.getCourt(player) == court then
+			sendSync(player, court)
+		end
+	end)
+	-- Every Panel of the side reflects again, so the client rebuilds its walls
+	-- and Panel feedback from a Sync rather than a new kind of event
+	trove:Connect(court.TerritoryClosed, function()
 		if CourtActionGuard.getCourt(player) == court then
 			sendSync(player, court)
 		end

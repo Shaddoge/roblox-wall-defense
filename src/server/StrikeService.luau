@@ -23,6 +23,11 @@
 	made for. A mismatch is refused as StaleContext before the cooldown or the
 	rewind, so a click made before a relaunch, a respawn or a move to another
 	Court is never judged against the state that replaced it.
+
+	It also names the course the client last had from the server. That is
+	recorded in StrikeTrace only, beside the course the strike was judged on:
+	whether to refuse a strike aimed at a course another Player has since
+	replaced is an open decision.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -56,6 +61,7 @@ type RequestContext = {
 	CourtId: unknown,
 	Generation: unknown,
 	Character: unknown,
+	CourseId: unknown,
 }
 
 -- What a strike decision used, filled in only while StrikeTrace is enabled
@@ -131,7 +137,7 @@ local function judgeStrike(
 	if typeof(aim) ~= "Vector3" or typeof(clickTime) ~= "number" or typeof(position) ~= "Vector3" then
 		return "Malformed"
 	end
-	if not isInteger(context.CourtId) or not isInteger(context.Generation) then
+	if not isInteger(context.CourtId) or not isInteger(context.Generation) or not isInteger(context.CourseId) then
 		return "Malformed"
 	end
 	local aimDirection = aim :: Vector3
@@ -230,7 +236,8 @@ local function onStrikeRequested(
 	request: unknown,
 	courtId: unknown,
 	generation: unknown,
-	character: unknown
+	character: unknown,
+	courseId: unknown
 )
 	local origin = admit(player, request)
 	if origin == nil then
@@ -239,7 +246,7 @@ local function onStrikeRequested(
 	local receivedAt = workspace:GetServerTimeNow()
 	local record: Record? = if StrikeTrace.isEnabled() then { ReceivedAt = receivedAt, Court = {} } else nil
 	local activeCourt = CourtActionGuard.getCourt(player)
-	local context = { CourtId = courtId, Generation = generation, Character = character }
+	local context = { CourtId = courtId, Generation = generation, Character = character, CourseId = courseId }
 	local reason = judgeStrike(player, aim, clickTime, position, context, activeCourt, origin, record)
 	local delivery = CourtBallService.resolve(player, origin, reason, activeCourt)
 	Module.StrikeDecided:Fire(player, origin.RequestId, reason)
@@ -251,6 +258,15 @@ local function onStrikeRequested(
 	local decidedAt = workspace:GetServerTimeNow()
 	local click = if typeof(clickTime) == "number" and math.abs(clickTime) < math.huge then clickTime else nil
 	local court = record.Court
+	local baseCourseId = if isInteger(courseId) then courseId :: number else nil
+	local sampledCourseId = court.SampledCourseId
+	-- Behind: the course changed between what the client last had and the
+	-- strike's moment, by its own earlier Strike or by another Player's
+	local courseRelation = if baseCourseId == nil or sampledCourseId == nil
+		then nil
+		elseif baseCourseId == sampledCourseId then "Same"
+		elseif baseCourseId < sampledCourseId then "Behind"
+		else "Ahead"
 	StrikeTrace.count("S", reason)
 	StrikeTrace.log(
 		"S",
@@ -318,7 +334,15 @@ local function onStrikeRequested(
 		"dist",
 		court.Distance,
 		"limit",
-		court.Threshold
+		court.Threshold,
+		"baseCourse",
+		baseCourseId,
+		"sampledCourse",
+		sampledCourseId,
+		"currentCourse",
+		court.CurrentCourseId,
+		"courseRelation",
+		courseRelation
 	)
 end
 

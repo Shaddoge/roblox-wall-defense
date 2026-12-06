@@ -10,7 +10,10 @@
 
 	Every Sync and Event names its Court and the Ball's generation (see
 	Court:GetGeneration), which a Strike request sends back so the server can
-	refuse a click made for a Ball that has since been replaced.
+	refuse a click made for a Ball that has since been replaced. It also names
+	the course id (see Court:GetCourseId), so a client knows which course an
+	event continues, and the geometry version (see Court:GetGeometryVersion),
+	so a client that missed a Panel change can ask for a Sync.
 ]]
 
 local BallSimulation = require(script.Parent.BallSimulation)
@@ -25,14 +28,19 @@ local StrikeTrace = require(script.Parent.StrikeTrace)
 export type EventKind = "Launch" | "Bounce" | "WallHit" | "Strike" | "Miss" | "Correct" | "Stop" | "WallBroken"
 
 export type Origin = { UserId: number, RequestId: number }
--- The Court and Ball generation a client is drawing, which its Strike requests name
-export type Context = { CourtId: number, Generation: number }
+-- The Court, Ball generation and server course a client is drawing, which
+-- its Strike requests name
+export type Context = { CourtId: number, Generation: number, CourseId: number }
 export type StrikeResult = { Kind: "StrikeResult", Origin: Origin, Reason: string }
 
 export type Event = {
 	Kind: EventKind,
 	CourtId: number,
 	Generation: number,
+	-- A Correct names the current course without starting one
+	CourseId: number,
+	-- A WallBroken names the version after its change
+	GeometryVersion: number,
 	-- Only for WallHit and WallBroken: the side's index in the Sync's Polygon
 	Side: number?,
 	-- Only for WallHit and WallBroken: counting from 1 at the side's Start
@@ -66,6 +74,8 @@ export type Sync = {
 	Kind: "Sync",
 	CourtId: number,
 	Generation: number,
+	CourseId: number,
+	GeometryVersion: number,
 	Frame: CFrame,
 	-- The Court's model, whose attributes carry the owners and the result (see
 	-- CourtAttributes). Nil if it had not replicated when the Sync arrived.

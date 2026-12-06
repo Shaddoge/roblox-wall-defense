@@ -2,6 +2,16 @@
 
 Newest entry first. Each entry records what was observed, what changed because of it, and the next test. Fun is judged by the developer; record the verdict in their words, not as a claim.
 
+## 2026-12-06 — Step 3B.2 geometry identity and course ids
+
+Run by the agent through the Studio MCP, with network emulation on every client: outgoing 55 ms latency, 30 ms jitter, 0.5% loss; incoming 50 ms latency, 20 ms jitter, 0.4% loss. See [architecture.md](architecture.md#step-3b2--geometry-identity-and-course-ids-approved-2026-12-06).
+
+**Solo regression.** The 3B.1 stale-context test passed 4/4 (Relaunch, Respawn, CourtSwitch, SaveBeforeMiss) in one run.
+
+**Closed Territory, two clients.** In a two-Player Test Match the fixture broke and closed Territory2 (side 3) and printed `geometry=5 missPanels=0`. Both clients' Sync lines logged `course=1 geometry=5 missPanels=0`. The server's first contact with side 3 after the launch was a Bounce (PASS). The clients received that Bounce (course 2) 125 and 127 ms after it was sent, and logged errors of 0.59 and 1.86 studs, both blended. The later Bounces of the same idle rally logged 0.01 to 2.66 studs, so the closed side was drawn like any other wall. Stale walls would have put the Ball about 5 studs past the wall at 40 studs/s and that age, roughly 10 studs from the server's. That case was reasoned, not run as a control. No script errors were logged.
+
+Not run: a two-Player rally with strikes checking `courseRelation`, and the outdated-event filter with a prediction pending (both need real input).
+
 ## 2026-12-06 — Step 3B.1 stale-context rejection
 
 Ran the solo acceptance test (`workspace:SetAttribute("StrikeFixtureStaleContext", true)`, see [architecture.md](architecture.md#step-3b1--reject-a-strike-made-for-an-earlier-context)) with StrikeTrace off and Studio's network emulation on. Measured `GetNetworkPing` was about 0.12 s. Relaunch, Respawn, CourtSwitch, and SaveBeforeMiss passed, 4/4 on two consecutive runs. In a traced run, the held CourtSwitch request (age 2.65 s) returned StaleContext with only a StrikeResult and no cooldown check. The fresh click 84 ms later was accepted with a 0.145 s rewind.
