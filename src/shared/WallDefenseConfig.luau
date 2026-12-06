@@ -237,6 +237,10 @@ export type WallDefenseConfig = {
 		-- running playtest can also turn it on with the StrikeTrace attribute
 		-- on Workspace
 		StrikeTrace: boolean,
+		-- Studio-only pacing lines per Round and Match (see PacingLog); a
+		-- running playtest can also turn it on with the PacingLog attribute on
+		-- Workspace
+		PacingLog: boolean,
 	},
 }
 
@@ -438,6 +442,7 @@ local Module: WallDefenseConfig = {
 	},
 	Diagnostics = {
 		StrikeTrace = false,
+		PacingLog = false,
 	},
 }
 

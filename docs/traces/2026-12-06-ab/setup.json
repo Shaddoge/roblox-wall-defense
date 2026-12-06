@@ -1,0 +1,23 @@
+{
+  "placeId": 80948354916226,
+  "head": "ce4fa7c3b9408e4e7c4b105ac1acf770d8df6f86",
+  "tested": "Existing uncommitted A/B implementation; no gameplay source edits during verification",
+  "sourceEquality": [
+    "CourtBallController",
+    "CourtInputController",
+    "WallDefenseConfig"
+  ],
+  "network": {
+    "inboundDelayMs": 60,
+    "outboundDelayMs": 60,
+    "inboundJitterMs": 20,
+    "outboundJitterMs": 20,
+    "inboundLossPercent": 0.2,
+    "outboundLossPercent": 0.2
+  },
+  "players": 4,
+  "defender": "local Players = game:GetService(\"Players\")\nlocal RunService = game:GetService(\"RunService\")\nlocal player = Players.LocalPlayer\nworkspace:SetAttribute(\"StrikeTrace\", true)\nlocal started = workspace:GetServerTimeNow()\nlocal lastSwing = 0\nlocal swings = 0\nlocal connection\nconnection = RunService.Heartbeat:Connect(function()\n\tlocal now = workspace:GetServerTimeNow()\n\tif now - started >= 180 then\n\t\tconnection:Disconnect()\n\t\tprint(\"[ABVerify] defender finished player=\" .. player.UserId .. \" swings=\" .. swings)\n\t\treturn\n\tend\n\tlocal character = player.Character\n\tlocal root = character and character:FindFirstChild(\"HumanoidRootPart\")\n\tlocal visuals = workspace:FindFirstChild(\"CourtVisuals\")\n\tlocal ball = visuals and visuals:FindFirstChild(\"Ball\")\n\tif not root or not ball or player:GetAttribute(\"InCourt\") ~= true then\n\t\treturn\n\tend\n\tlocal toward = Vector3.new(ball.Position.X - root.Position.X, 0, ball.Position.Z - root.Position.Z)\n\tif toward.Magnitude > 0.01 then\n\t\troot.CFrame = CFrame.lookAt(root.Position, root.Position + toward)\n\tend\n\tif toward.Magnitude <= 6.5 and now - lastSwing >= 0.6 then\n\t\tlastSwing = now\n\t\tswings += 1\n\t\tplayer:SetAttribute(\"StrikeFixtureSwingAt\", now + 0.03)\n\tend\nend)\nprint(\"[ABVerify] defender started player=\" .. player.UserId .. \" at=\" .. started)\nreturn {started=started, seconds=180}",
+  "recorder": "local LogService = game:GetService(\"LogService\")\nif _G.CodexABTrace then\n\t_G.CodexABTrace.Connection:Disconnect()\nend\nlocal trace = { Entries = {}, Dropped = 0, Started = workspace:GetServerTimeNow() }\n_G.CodexABTrace = trace\ntrace.Connection = LogService.MessageOut:Connect(function(message, messageType)\n\tif message:find(\"[StrikeTrace]\", 1, true) or message:find(\"[Pacing]\", 1, true)\n\t\tor message:find(\"[ABVerify]\", 1, true) or messageType == Enum.MessageType.MessageError then\n\t\tif #trace.Entries < 20000 then\n\t\t\ttable.insert(trace.Entries, { message = message, ts = workspace:GetServerTimeNow(), level = messageType.Name })\n\t\telse\n\t\t\ttrace.Dropped += 1\n\t\tend\n\tend\nend)\nreturn { started = trace.Started, limit = 20000 }",
+  "pilot": "Exploratory run; MCP rolling buffer dropped entries. Do not use for complete rates.",
+  "main": "A second 180-second defender run with MessageOut recording in each runtime. Output timestamps use synchronized server time."
+}

@@ -557,6 +557,11 @@ function Module.GetSpeeds(self: Court): BallSpeedTiers.Speeds
 	return BallSpeedTiers.speeds(WallDefenseConfig.Ball, WallDefenseConfig.SpeedTiers, self._SpeedTier)
 end
 
+-- Who struck the ball last on its current course, or nil before any strike
+function Module.GetLastStriker(self: Court): Player?
+	return self._LastStriker
+end
+
 --[[
 	How the Player's strikes are limited, or nil for none: in a Court with
 	exactly two Territories (a 1v1) a strike must keep part of its speed toward

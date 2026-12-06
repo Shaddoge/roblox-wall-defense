@@ -58,6 +58,9 @@ type Redirect = {
 	StartedAt: number,
 	-- When it has had its intercept and hands over; nil on the first leg
 	JoinAt: number?,
+	-- When it hands over at the latest (os.clock), early enough that the gap
+	-- is blended away before this Player can reach the server's ball
+	Deadline: number,
 }
 
 type View = {
@@ -141,14 +144,27 @@ local LARGE_OFFSET_STUDS = 4
 local LARGE_OFFSET_TIME_CONSTANT_SECONDS = 0.15
 -- A correction this large is a real disagreement, shown as it is instead of slid
 local MAX_BLENDED_OFFSET_STUDS = 8
+-- Within this the client predicts a hit; the server allows more (see Court:TryStrike)
+local CLIENT_REACH_STUDS = WallDefenseConfig.Strike.Radius + WallDefenseConfig.Strike.ClientToleranceStuds
 -- How the drawn ball joins the server's course after another Player's strike.
 -- It first flies straight the way the strike sent it, only faster or slower
 -- along that line to make up the time gap, so its path is never bent. A
 -- sideways gap is closed by one change of heading, at the ball's first bounce
 -- or after the first leg, aimed at where the server's ball will be one
 -- intercept later. A ricochet already is a change of heading, so it hides it.
+-- It is aimed only once: re-aiming at every bounce keeps it from ever joining.
 local REDIRECT_FIRST_LEG_SECONDS = 0.35
 local REDIRECT_INTERCEPT_SECONDS = 0.4
+-- A drawn ball off the server's course can be struck where the server has no
+-- ball, so the Redirect hands over this long before the server's ball comes
+-- within reach, and the blend closes the rest. About two large-offset time
+-- constants, so a typical gap is down to a couple of studs by then.
+local REDIRECT_BLEND_LEAD_SECONDS = 0.35
+-- Added to the reach for the Player's own movement and the lookahead's sampling
+local REDIRECT_REACH_MARGIN_STUDS = 2
+local REDIRECT_LOOKAHEAD_STEP_SECONDS = 1 / 60
+-- An intercept shorter than this would have to fly faster than the ball can
+local REDIRECT_MIN_INTERCEPT_SECONDS = 0.1
 -- Time to close a gap along the line of flight, so speed follows the gap
 local REDIRECT_CATCH_UP_SECONDS = 0.4
 -- Of the server ball's speed. Outside these the ball stops reading as the same ball.
@@ -430,9 +446,13 @@ local function predictStrike(view: View, aim: Vector3, clickTime: number): strin
 
 	-- Out of range the swing leaves the ball alone. The server tests its own
 	-- historical ball and character positions.
-	local reach = WallDefenseConfig.Strike.Radius + WallDefenseConfig.Strike.ClientToleranceStuds
-	if (getDrawnPosition(view) - playerPosition).Magnitude > reach then
+	if (getDrawnPosition(view) - playerPosition).Magnitude > CLIENT_REACH_STUDS then
 		return "OutOfRange"
+	end
+	-- The server's ball is State, not the drawn ball, which a Redirect or a
+	-- blend can leave studs away; a hit only the drawn ball allows is refused
+	if (view.State.Position - playerPosition).Magnitude > CLIENT_REACH_STUDS then
+		return "CourseOutOfRange"
 	end
 
 	if not redirectState(view, view.State, aim) then
@@ -469,7 +489,9 @@ end
 -- Logs the positions sampled before this input redirects the Ball.
 local function traceStrike(view: View, aim: Vector3, clickTime: number, requestId: number): string
 	local raw = view.State.Position
+	local drawnBase = getDrawnBase(view)
 	local drawn = getDrawnPosition(view)
+	local redirect = view.Redirect
 	local playerPosition = getPlayerCourtPosition(view)
 	local pendingBefore = pendingPredictionCount(view)
 	local trace = view.Trace
@@ -508,13 +530,18 @@ local function traceStrike(view: View, aim: Vector3, clickTime: number, requestI
 		"offset",
 		view.Offset.Magnitude,
 		"wallClamp",
-		(raw + view.Offset - drawn).Magnitude,
+		(drawnBase - drawn).Magnitude,
+		-- How far behind or beside the course another Player's strike left the drawn ball
+		"redirectGap",
+		if redirect then (redirect.State.Position - raw).Magnitude else nil,
+		"redirectAge",
+		if redirect then os.clock() - redirect.StartedAt else nil,
 		"rawDist",
 		if playerPosition then (raw - playerPosition).Magnitude else nil,
 		"drawnDist",
 		if playerPosition then (drawn - playerPosition).Magnitude else nil,
 		"reach",
-		WallDefenseConfig.Strike.Radius + WallDefenseConfig.Strike.ClientToleranceStuds,
+		CLIENT_REACH_STUDS,
 		"pending",
 		pendingBefore,
 		"lastMsg",
@@ -553,7 +580,6 @@ local function replayPending(
 	end
 	table.sort(ids)
 
-	local reach = WallDefenseConfig.Strike.Radius + WallDefenseConfig.Strike.ClientToleranceStuds
 	local lastPredicted: number? = nil
 	local isNewlyPredicted = false
 	for _, id in ids do
@@ -575,7 +601,7 @@ local function replayPending(
 				reason = "Stopped"
 			elseif playerPosition == nil then
 				reason = "NoRoot"
-			elseif (state.Position - playerPosition).Magnitude > reach then
+			elseif (state.Position - playerPosition).Magnitude > CLIENT_REACH_STUDS then
 				reason = "OutOfRange"
 			elseif not redirectState(view, state, entry.Aim) then
 				reason = "InvalidAim"
@@ -635,24 +661,57 @@ local function dropRedirect(view: View)
 	end
 end
 
--- Aims the redirected ball straight at where the server's ball will be one
--- intercept from now. False if the course ends before then.
-local function aimRedirect(view: View, redirect: Redirect): boolean
+--[[
+	When a Redirect starting now must hand over: before the server's ball can
+	come within this Player's reach, less the time the blend needs, and never
+	later than REDIRECT_MAX_SECONDS. Nil when that leaves no time to fly, so
+	the gap is blended at once. Assumes the Player stands still; updateRedirect
+	ends it early if they walk into reach.
+]]
+local function getRedirectDeadline(view: View): number?
+	local now = os.clock()
+	local playerPosition = getPlayerCourtPosition(view)
+	if playerPosition == nil then
+		return now + REDIRECT_MAX_SECONDS
+	end
+
+	local reach = CLIENT_REACH_STUDS + REDIRECT_REACH_MARGIN_STUDS
+	local horizon = REDIRECT_MAX_SECONDS + REDIRECT_BLEND_LEAD_SECONDS
 	local ahead = { Position = view.State.Position, Velocity = view.State.Velocity }
-	BallSimulation.step(ahead, REDIRECT_INTERCEPT_SECONDS, view.Polygon, WallDefenseConfig.Ball)
+	local elapsed = 0
+	while elapsed < horizon and ahead.Velocity ~= Vector2.zero do
+		if (ahead.Position - playerPosition).Magnitude <= reach then
+			break
+		end
+		BallSimulation.step(ahead, REDIRECT_LOOKAHEAD_STEP_SECONDS, view.Polygon, WallDefenseConfig.Ball)
+		elapsed += REDIRECT_LOOKAHEAD_STEP_SECONDS
+	end
+
+	local flight = math.min(elapsed - REDIRECT_BLEND_LEAD_SECONDS, REDIRECT_MAX_SECONDS)
+	return if flight > 0 then now + flight else nil
+end
+
+-- Aims the redirected ball straight at where the server's ball will be one
+-- intercept from now, or at its deadline if that is sooner. False if the
+-- course ends before then or no time is left to fly.
+local function aimRedirect(view: View, redirect: Redirect): boolean
+	local now = os.clock()
+	local intercept = math.min(REDIRECT_INTERCEPT_SECONDS, redirect.Deadline - now)
+	if intercept < REDIRECT_MIN_INTERCEPT_SECONDS then
+		return false
+	end
+	local ahead = { Position = view.State.Position, Velocity = view.State.Velocity }
+	BallSimulation.step(ahead, intercept, view.Polygon, WallDefenseConfig.Ball)
 	local toward = ahead.Position - redirect.State.Position
 	if ahead.Velocity == Vector2.zero or toward.Magnitude < 0.01 then
 		return false
 	end
 
 	local speed = view.State.Velocity.Magnitude
-	local aimedSpeed = math.clamp(
-		toward.Magnitude / REDIRECT_INTERCEPT_SECONDS,
-		REDIRECT_MIN_SPEED_SHARE * speed,
-		REDIRECT_MAX_SPEED_SHARE * speed
-	)
+	local aimedSpeed =
+		math.clamp(toward.Magnitude / intercept, REDIRECT_MIN_SPEED_SHARE * speed, REDIRECT_MAX_SPEED_SHARE * speed)
 	redirect.State.Velocity = toward.Unit * aimedSpeed
-	redirect.JoinAt = os.clock() + REDIRECT_INTERCEPT_SECONDS
+	redirect.JoinAt = now + intercept
 	return true
 end
 
@@ -660,9 +719,10 @@ end
 	Moves the redirected ball by its own simulation, so it bounces where it
 	is drawn, steering it onto the server's course as described at the
 	constants. Ends, handing any remaining gap to the ordinary blend, once it
-	has had an intercept to join that course, or when it can no longer follow
-	it: stopped, gone through a Goal Area the course did not take, or out of
-	time.
+	has had an intercept to join that course, at its deadline, when the
+	server's ball comes within this Player's reach, or when it can no longer
+	follow the course: stopped, gone through a Goal Area the course did not
+	take, or bounced after its one aim.
 ]]
 local function updateRedirect(view: View, deltaSeconds: number)
 	local redirect = view.Redirect
@@ -676,18 +736,21 @@ local function updateRedirect(view: View, deltaSeconds: number)
 		isBounced = isBounced or event.Kind ~= "Miss"
 	end
 	local speed = view.State.Velocity.Magnitude
-	if speed == 0 or state.Velocity == Vector2.zero or now - redirect.StartedAt > REDIRECT_MAX_SECONDS then
+	local playerPosition = getPlayerCourtPosition(view)
+	local isCourseInReach = playerPosition ~= nil
+		and (view.State.Position - playerPosition).Magnitude <= CLIENT_REACH_STUDS + REDIRECT_REACH_MARGIN_STUDS
+	if speed == 0 or state.Velocity == Vector2.zero or now >= redirect.Deadline or isCourseInReach then
 		dropRedirect(view)
 		return
 	end
 
 	local joinAt = redirect.JoinAt
-	if isBounced or (joinAt == nil and now - redirect.StartedAt >= REDIRECT_FIRST_LEG_SECONDS) then
-		if not aimRedirect(view, redirect) then
+	if joinAt ~= nil then
+		if isBounced or now >= joinAt then
 			dropRedirect(view)
 		end
-	elseif joinAt ~= nil then
-		if now >= joinAt then
+	elseif isBounced or now - redirect.StartedAt >= REDIRECT_FIRST_LEG_SECONDS then
+		if not aimRedirect(view, redirect) then
 			dropRedirect(view)
 		end
 	else
@@ -1152,19 +1215,23 @@ local function onCourtBallMessage(message: CourtBallMessage.Message)
 		view.PredictedFromCourseId = event.CourseId
 	end
 	-- Another Player's strike turns the ball where this client drew it, at
-	-- once, instead of sliding it onto a course that began a latency ago
-	if
-		event.Kind == "Strike"
-		and not predictedHere
-		and replayedId == nil
-		and view.State.Velocity ~= Vector2.zero
-		and (view.State.Position - drawnAtReceipt).Magnitude <= REDIRECT_MAX_GAP_STUDS
-	then
-		view.Redirect = {
-			State = { Position = drawnAtReceipt, Velocity = velocity },
-			StartedAt = os.clock(),
-		}
-		view.Offset = Vector2.zero
+	-- once, instead of sliding it onto a course that began a latency ago. It is
+	-- slid when the gap is too large, or when the ball comes within reach too
+	-- soon to fly the gap closed.
+	if event.Kind == "Strike" and not predictedHere and replayedId == nil and view.State.Velocity ~= Vector2.zero then
+		local deadline = if (view.State.Position - drawnAtReceipt).Magnitude <= REDIRECT_MAX_GAP_STUDS
+			then getRedirectDeadline(view)
+			else nil
+		if deadline ~= nil then
+			view.Redirect = {
+				State = { Position = drawnAtReceipt, Velocity = velocity },
+				StartedAt = os.clock(),
+				Deadline = deadline,
+			}
+			view.Offset = Vector2.zero
+		else
+			dropRedirect(view)
+		end
 	end
 	if event.Kind == "Strike" then
 		if not predictedHere then

@@ -2,6 +2,110 @@
 
 Newest entry first. Each entry records what was observed, what changed because of it, and the next test. Fun is judged by the developer; record the verdict in their words, not as a claim.
 
+## 2026-12-06: Panel-change timing in paired Studio trials
+
+A Panel break reproduced the same-course predicted refusal. In four trials the client predicted a Strike and the server's Ball was within 1.22 studs of the defender at the requested time. The damage commit put the geometry floor 108–112 ms later. At that floor the outgoing Ball was 10.900 studs away, beyond the 10-stud server limit. Both historical samples used the same validated striker position. The generation and course stayed the same, the rewind was within its cap, and the history sampler added no shift. All four replies were corrections. [Joined inputs, server decisions and replies](traces/2026-12-06-panel-timing/trials.jsonl)
+
+| Seeded trial at 90 studs/s | Requests | Earlier server distance | Live server distance | Outcome |
+| --- | --- | --- | --- | --- |
+| One hit left, fixed delay | 7, 9 | 1.215, 1.045 | 10.900 both | Both predicted and refused |
+| Two hits left, fixed delay | 8, 10 | 0.888, 1.040 | Same as earlier | Both predicted and accepted |
+| One hit left, pilot network profile | 13, 15 | 0.941, 0.778 | 10.900 both | Both predicted and refused |
+| Two hits left, pilot network profile | 14, 16 | 1.047, 1.045 | Same as earlier | Both predicted and accepted |
+| Receipt before commit, fixed delay | 11 | 6.368 | 6.368 | Predicted and accepted |
+| Click after break, fixed delay | 12 | Already after break | 17.747 | Client and server both judged out of range |
+
+**Calibration and scope.** Six initial requests at 84 studs/s are included. Both mid-window breaking trials advanced the sample and still accepted at 9.740 studs. Increasing only the seed speed to 90 made the floor cross the range threshold. All 16 requests have one client input, one server decision and one answer to the striker. Each used a fresh two-Player Breakthrough Court and a stationary defender at spawn. Both profiles had 60 ms delay each way. The pilot profile added 20 ms jitter and 0.2% loss each way. These trials establish the mechanism for the seeded trajectory. The archived Player3 request lacks the earlier server distance, and the trials do not measure frequency in normal rallies. [Setup and replay steps](traces/2026-12-06-panel-timing/README.md)
+
+**Implementation and cleanup.** A Studio server probe saved the pre-break Polygon and Ball history at contact, compared the requested and live samples, and forwarded each Strike to the ordinary handler. The two-client overlap fixture was disabled in the running server so Panels could break. Eight relevant edit-place modules matched the checkout. Restored the original network settings on both clients and confirmed Studio teardown. The server Output included the Studio API-access denial for DataStore writes. Selene and StyLua passed for the game source and probe, and the Rojo scratch build passed.
+
+**Next decision.** Review whether the earliest allowable Strike time should move across the entire Court when a Panel breaks. The current rule protects committed damage and evaluates every Strike against one version of the geometry. Milestone 0.4 step 8 stays open for that review and the human rally.
+
+## 2026-12-06: fixes A and B verified with four scripted clients
+
+**Setup and source.** Studio MCP connected to this game's place, `80948354916226`. The edit-place sources of `CourtBallController`, `CourtInputController` and `WallDefenseConfig` exactly matched disk (normalizing CRLF); source hashes are in the [trace summary](traces/2026-12-06-ab/summary.json). Tested the existing uncommitted A/B implementation without changing gameplay code or tuning. Four clients used 60 ms delay and 20 ms jitter each way, 0.2% loss, with `StrikeTrace` and `PacingLog` on. Each stationary defender faced the drawn ball and scheduled a real `StrikeFixtureSwingAt` input every 0.6 s when it was within 6.5 studs. Clients rendered at about 15 fps (`renderDt` about 0.067 s). Matches contracted through the 4-, 3- and 2-Player Layouts and rematched; no Players were deliberately paired in practice Courts this time.
+
+**Capture.** An initial 180 s pilot lost entries from MCP's rolling Output buffer. It is retained as [pilot.jsonl](traces/2026-12-06-ab/pilot.jsonl), with per-batch drop counts; its observations are examples, not complete rates. Repeated each defender for 180 s with a temporary `LogService.MessageOut` recorder on the server and all four clients. The measured run has 112 client inputs, 112 matching server decisions, all 112 answers, no recorder overflow, no StrikeTrace throttle drops, and no runtime errors. Median server receipt age was 0.146 s (p95 0.159, max 0.187); median client message age at input was 0.145 s. [Raw captures and reproduction details](traces/2026-12-06-ab/README.md) are saved, including the exact runtime scripts.
+
+| Client prediction | Server outcome | Count |
+| --- | --- | --- |
+| Predicted | Struck | 96 |
+| CourseOutOfRange | Struck, unpredicted | 9 |
+| CourseOutOfRange | OutOfRange, courseRelation=Same | 4 |
+| CourseOutOfRange | NoCourt during transition | 1 |
+| OutOfRange | Struck, unpredicted | 1 |
+| Stopped | NoCourt during transition | 1 |
+
+**B: observed working.** All 96 predicted strikes were accepted. All four same-course range refusals had `predict=CourseOutOfRange`, rather than a false predicted hit. Example Player1 request 30: drawn distance 5.881, raw distance 14.621, Redirect gap 9.874 at age 0.217; server distance 15.218 against limit 10, refused. Conversely, nine guarded swings were still accepted through the server's wider tolerance and small timing differences. No server decision in the measured run had `courseRelation=Behind`; competing-course refusal coverage remains separate and was not established by this run. `wallClamp=0.000` on all 112 inputs.
+
+**A: supported at sampled strike times, not a full handover/feel acceptance.** Four measured inputs had an active Redirect: ages 0.168 to 0.284 s and gaps 9.874 to 20.844 studs, with raw distances 14.621 to 17.775 (all outside the 10-stud safety boundary). No strike-time sample had an active Redirect while raw was within that boundary. The pilot also captured Player3 request 7 at age 0.567 with gap 22.291 and raw distance 25.482; B prevented its prediction. The earlier diagnosis recorded ages 0.90 and 1.13 s and gaps up to 25.4. These are different rallies and only strike-time samples: the run does not measure every Redirect's lifetime or prove a rate reduction. Large gaps remain possible away from the authoritative ball, and post-handover blends can still leave the drawn ball in reach while raw is outside it. Human visual acceptance remains open.
+
+**Separate remaining refusal, preserved from the pilot.** Player3 request 6 predicted with raw distance 4.945 and drawn distance 4.201, no active Redirect; the server refused at distance 10.315 with `courseRelation=Same`. Client sample clock was 2.531 and server sample/evaluation clock was 2.650. The server sent the WallHit 48 ms before the click, and Player3 received it 78 ms after the click with the Strike pending. The answer logged `comparisonSkip=GeometryChanged`. The timing is consistent with a subsequent Panel break advancing `_GeometryClock`. The trace gives neither the exact break clock nor the server distance before the floor. `sampleShift=0` measures from the already-clamped sample.
+
+**Pacing and cleanup.** Complete measured summaries include Match 40 (36.6 s, 30 Strikes), Match 45 (51.0 s, 49 Strikes), and Match 50 (27.4 s, 9 Strikes; defender shutdown overlaps this Match). Each contracted 4, 3, 2; average transition stayed 5.0 s, plus the unchanged 1.5 s launch telegraph. Tier 4 appeared in Match 35's unattended lead-in, which is not strike-at-each-Tier coverage. Restored all clients' original network settings and ended the playtest with teardown confirmed.
+
+**Assumptions and checks.** Verification only, against stationary scripted defenders and the current source/config, with no tuning or new architecture. `selene src` (0 errors/warnings), `stylua --check src`, and a Rojo scratch build passed using the installed user toolchain outside the sandbox after sandbox tool resolution/API-dump access failed. The existing Lune trace summarizer independently agreed on prediction/decision counts; its two apparent missing replies are captured snapshotless StrikeResult answers (see the trace README). It reported accepted raw error p95 2.138 studs and max 23.466 on an unpredicted acceptance, so no general synchronization or visual-quality pass is claimed. Milestone 0.4 step 8 stays open. Still needs Studio/human work: moving and dashing defenders, focused-client handover visuals, poor latency, mobile input, and the Panel-geometry timing case.
+
+**Next test.** Human 3- or 4-Player rally at the recorded profile: check the turn, remaining slide, and whether an unpredicted swing reads as a miss. The separate [Panel-change timing investigation](architecture.md#panel-change-timing-investigation) follows up on the pilot refusal.
+
+## 2026-12-06: fixes A and B verification blocked (no new runtime results)
+
+**Requested check.** Repeat the four-client scripted run after the client Redirect fixes A and B, at 60 ms latency each way with 20 ms jitter and `StrikeTrace` on. Compare `CourseOutOfRange` predictions, server `OutOfRange` refusals with `courseRelation=Same`, and `redirectGap` at strike time against the diagnosis below. Keep `courseRelation=Behind` refusals separate.
+
+**Observed.** This Codex session exposes no Studio MCP tools, including playtest control, `set_network_profile`, script execution or trace capture. The Windows automation skill's required `node_repl` runtime is also unavailable. Studio processes are present, but that does not establish a connection to this project's place or confirm which source they run. No Studio run was started and no new traces or measurements were collected.
+
+**Status and assumptions.** The requested verification is of the existing A and B implementation, with no new design or tuning. Existing uncommitted gameplay changes were preserved. Fixes A and B remain unverified in Studio, and milestone 0.4 step 8 remains open. No lint, formatting or build checks were run for this log-only update; those checks would not verify the runtime behavior.
+
+**Next test.** In a session with Studio MCP connected to this game's place, confirm the synced source contains A and B, repeat the run above through the real input/prediction path (`StrikeFixtureSwingAt`), and record correlated client/server traces and sample counts here. Then obtain a human feel check; a scripted run cannot establish whether the handover looks or feels right.
+
+## 2026-12-06: drawn-versus-simulated gap diagnosed (step 8 finding 2, scripted)
+
+**Setup.** Studio multiplayer playtest through the MCP, 4 clients, every client at 60 ms each way with 20 ms jitter (median message age about 0.15 s), `StrikeTrace` on. Each client ran a scripted defender: it faces the drawn ball and, every 0.6 s while the ball is within 6.5 studs, sets `StrikeFixtureSwingAt`, so `CourtInputController` sends a real `RequestStrike` with prediction. The Players did not move (the defender's `MoveTo` had no effect), and after the first Match they were paired in practice Courts, two Players 2 studs apart per Court. The `C strike` trace line now logs `redirectGap` and `redirectAge`, and `wallClamp` measures only the clamp (see below).
+
+**Cause.** The gap is the **Redirect**, not the wall clamp. When another Player's Strike arrives, `CourtBallController` keeps drawing the ball from where this client drew it and steers it onto the server's course (`view.Redirect`, see `updateRedirect`). The old `wallClamp` field was `raw + Offset - drawn`, but while a Redirect is active `getDrawnBase` returns the Redirect's position, not `State + Offset`, so that field was the Redirect gap. With the field fixed, `wallClamp` was 0.000 on every strike line, and every large gap was a Redirect: 24.3, 22.7 and 25.4 studs at 0.35 s, 17.6 at 0.70 s, 10 to 12 studs at about 0.4 s, and Redirects still running at 0.90 and 1.13 s.
+
+**What the server judged.** The server's ball matches the client's own simulation (`raw`), not the drawn ball. On course-`Same` refusals with both lines captured: request 84 (Player 1) gap 10.6, client `rawDist` 12.9, server `dist` 13.9; request 117 (Player 2) gap 11.4, raw 10.5, server 11.9; request 127 (Player 2) gap 11.6, raw 12.4, server 11.6. All three were refused as `OutOfRange` (limit 10). The drawn ball was 4.2 to 6.5 studs from the Player, so the client predicted a hit and then slid a `Correct` back. A Redirect with `raw` still in reach (Player 2 request 125: gap 10.0, raw 5.8) was accepted.
+
+**A second, separate cause: `courseRelation=Behind`.** About half the refusals (Player 1 requests 82, 89, 97, 99, 100, 133; Player 2 request 128) came after another Player's Strike that had already landed on the server but had not yet reached this client. Example: request 133, client raw 3.2 studs away, no Redirect, server ball 10.2 away on the newer course. This is the first strike winning, which is correct server behavior; here it is inflated by two scripted Players standing 2 studs apart and swinging at the same ball.
+
+**Why the Redirect lasts so long.** Its initial gap is about message age times the sum of the old and new speeds (0.15 s × (84 + 84) ≈ 25 studs for a reversal at Tier speeds). `updateRedirect` re-aims at every bounce (`isBounced`) and moves `JoinAt` again, so in a small Court at 84 studs/s it seldom joins before `REDIRECT_MAX_SECONDS` (1.5 s). The 0.6 to 2× speed clamp cannot close 25 studs while both balls bounce out of phase.
+
+**Not changed:** no tuning or behavior change. Candidate fixes are in [architecture.md](architecture.md#step-8-record-latency-validation-and-pacing-log), open finding 2. **Not run:** a real 3 to 8 Player Match with moving defenders, the poor profile, a human.
+
+## 2026-12-06: 0.4 step 8, latency validation and pacing log (scripted, no human feel check)
+
+**Setup.** Studio multiplayer playtest through the MCP, 4 clients (all unfocused windows on one machine), the Breakthrough Test Match gathering them into a 4-Player Match that contracted 4, 3, 2 and then rematched. `PacingLog` and `StrikeTrace` on. For the strike runs each client ran a scripted defender: it walks at the ball and, every 0.6 s while the drawn ball is within 6.5 studs, sends the real `RequestStrike` and fires `CourtInputController.StrikeSent` (so prediction runs as for a click), aiming at the middle. It is not a human: it also swings at balls that are leaving. Profiles were set on all clients with `set_network_profile`.
+
+**Contraction, L-14 and L-15 (all profiles, about 8 Matches).** Every Match went 4, 3, 2 Players (`players=4`, `3`, `2` in the Round lines) with no new server or client errors (only the inherited DataStore and ContentId warnings). After the Matches the server held one Arena and no ball part, and a client one `CourtVisuals`. Requests made for the Court just replaced were refused as `StaleContext` or `NoCourt` (5 to 15 percent of decisions near transitions), which is the L-14 behavior. Not checked: L-9 (two eliminations close together), 5 to 8 clients.
+
+**Speed Tiers (L-12, L-13).** In an unattended 27.5 s Round the log showed Tier 0 at 8.1 s, Tier 1 at 13.1 and 18.1 s and Tier 2 at 20.6 s; the next Round's first hit logged `tier=0`. Tiers 3 and 4 were never reached (Rounds with defenders ended in 4 to 18 s), and strike speeds on a live ball and prediction through a Tier change were not isolated.
+
+**Pacing (log lines; scripted defenders and Panel breaks, so not human pacing).**
+
+| Match | Players | Seconds | Rounds | First out | Avg Round | Avg hit gap | Highest Tier | Strikes |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 11, nobody striking | 4 | 45.3 | 3 | 27.5 s | 11.8 s | 4.0 s | 2 | 1 |
+| 16 | 4 | 31.1 | 3 | 11.2 s | 7.0 s | 5.1 s | 1 | 4 |
+| 21 | 4 | 35.3 | 3 | 4.2 s | 8.4 s | 4.0 s | 1 | 20 |
+| 36 | 4 | 26.6 | 3 | 3.9 s | 5.5 s | 11.6 s | 0 | 13 |
+| 41 | 4 | 37.5 | 3 | 3.8 s | 9.2 s | 6.8 s | 2 | 28 |
+
+The transition (a goal to the next Round's start) was 5.0 s every time (`IntermissionSeconds`), and the ball then rests another 1.5 s (`LaunchTelegraphSeconds`), so the ball moves again about 6.5 s after a goal against the 1 to 2 s target in L-7. Round 2 and 3 are short because Wall HP persists (a Wall already broken is a goal on the next hit, `round=3 players=2 seconds=3.1 hits=0`).
+
+**Strike decisions by profile (server `S decision` lines; a rolling log, so counts are from the marked runs).**
+
+| Profile | Median message age | Decisions | Struck | OutOfRange | Other |
+| --- | --- | --- | --- | --- | --- |
+| great (15 ms each way) | 0.096 s | 92 | 70 | 14 | 4 NotLaunched, 4 StaleContext |
+| custom, 60 ms and 20 ms jitter, 0.2% loss | 0.146 s | 96 | 55 | 30 | 7 NotLaunched, 3 NoCourt, 1 StaleContext |
+| poor, 150 ms and 100 ms jitter, 0.5% loss | 0.295 s (p90 0.344) | 87 | 45 | 24 | 13 StaleContext, 5 NoCourt; 69 of 87 hit the 0.2 s rewind limit |
+
+**Finding, not diagnosed.** In the client's `[StrikeTrace] C strike` lines, the drawn ball and the client's own simulated ball (`raw`) differed by 12 to 17 studs (`wallClamp`) in runs of consecutive strikes, in more than one Layout: for example `raw=0.45,-16.91 drawn=0.47,-2.56 rawDist=8.4 drawnDist=6.0` (request 1000103). The scripted Player swung at the drawn ball, the server judged the click-time ball 10 to 17 studs away (limit 10) and refused it as `OutOfRange`, and the client slid a `Correct` of 10 to 24 studs (peak one-frame move 11 studs, request 1000070). 0.1's solo measurement was 0.5 studs. Candidate causes, none tested: the drawn position is the raw state pushed back inside the client's polygon; the scripted Player's own unconfirmed predictions overlap (it strikes every 0.6 s); four unfocused clients rendering slowly. The OutOfRange rate rose with message age (15, 31 and 28 percent), which does not separate these. A human playtest at a fixed latency would show whether a Player sees it.
+
+**Changed:** `PacingLog` (Studio-only pacing lines, off by default), `Court:GetLastStriker`, `Diagnostics.PacingLog`. No tuning values changed (see the [step 8 record](architecture.md#step-8-record-latency-validation-and-pacing-log)).
+
+**Next test:** the developer plays a 3 or 4 Player Match with `workspace:SetAttribute("PacingLog", true)` from the server and says whether strikes at the edge of the ring are refused and whether the transition feels too long; record the Round lines here.
+
 ## 2026-12-06 — Step 3B.2 geometry identity and course ids
 
 Run by the agent through the Studio MCP, with network emulation on every client: outgoing 55 ms latency, 30 ms jitter, 0.5% loss; incoming 50 ms latency, 20 ms jitter, 0.4% loss. See [architecture.md](architecture.md#step-3b2--geometry-identity-and-course-ids-approved-2026-12-06).

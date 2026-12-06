@@ -27,6 +27,7 @@ local CourtBallService = require(script.Parent.Parent.CourtBallService)
 local CourtRegistry = require(script.Parent.Parent.CourtRegistry)
 local DefenseRules = require(script.Parent.Parent.DefenseRules)
 local MovementGuard = require(script.Parent.Parent.MovementGuard)
+local PacingLog = require(script.Parent.Parent.PacingLog)
 local LastStanding = require(script.Parent.LastStanding)
 local ModeTypes = require(script.Parent.ModeTypes)
 
@@ -73,6 +74,8 @@ function Module.new(context: ModeTypes.MatchContext): ModeTypes.ModeRules
 	local lastStanding = LastStanding.new(context)
 	local trove = Trove.new()
 	local random = Random.new()
+	-- Nil unless Studio diagnostics are on
+	local pacing = PacingLog.new(`Match {session.Id}`)
 
 	-- The Participants in clockwise seat order, seat 1 first. Each Round's
 	-- Layout seats the survivors in this order.
@@ -123,6 +126,11 @@ function Module.new(context: ModeTypes.MatchContext): ModeTypes.ModeRules
 		}))
 		local newCourt = arena:Add(Court.fromLayout(model, layout))
 		arenaTrove = arena
+		if pacing ~= nil then
+			arena:Connect(newCourt.BallStruck, function()
+				pacing:Struck(newCourt:GetLastStriker())
+			end)
+		end
 
 		local territoryIds = newCourt:GetTerritoryIds()
 		for index, player in seatOrder do
@@ -142,6 +150,9 @@ function Module.new(context: ModeTypes.MatchContext): ModeTypes.ModeRules
 	}))
 	trove:Connect(rules.PanelHit, function(player: Player, panel: number, hitsLeft: number)
 		print(`Wall Defense Match {session.Id}: {player.Name}'s Panel {panel} has {hitsLeft} hits left`)
+		if pacing ~= nil then
+			pacing:PanelHit(player)
+		end
 	end)
 	trove:Connect(rules.PanelBroken, function(player: Player, panel: number)
 		print(`Wall Defense Match {session.Id}: {player.Name}'s Panel {panel} is broken`)
@@ -150,6 +161,9 @@ function Module.new(context: ModeTypes.MatchContext): ModeTypes.ModeRules
 	-- leaves it
 	trove:Connect(rules.Eliminated, function(victim: Player, credited: Player?)
 		lastCredited = credited
+		if pacing ~= nil then
+			pacing:RoundEnded(victim)
+		end
 		context.Eliminate(victim, credited)
 	end)
 
@@ -164,6 +178,9 @@ function Module.new(context: ModeTypes.MatchContext): ModeTypes.ModeRules
 		CourtBallService.resync(player)
 	end)
 	trove:Connect(session.Destroyed, function()
+		if pacing ~= nil then
+			pacing:Finished()
+		end
 		trove:Destroy()
 	end)
 
@@ -243,14 +260,24 @@ function Module.new(context: ModeTypes.MatchContext): ModeTypes.ModeRules
 				else seats[random:NextInteger(1, #seats)]
 			-- Each Round starts again at Tier 0, before the first launch
 			court:SetSpeedTier(0)
+			if pacing ~= nil then
+				pacing:RoundStarted(#seats)
+			end
 			court:Start(court:GetTerritoryOf(target))
 		end,
 
 		OnSpeedUp = function(level: number)
 			court:SetSpeedTier(level)
+			if pacing ~= nil then
+				pacing:TierReached(level)
+			end
 		end,
 
 		OnActiveEnd = function()
+			-- Ends a Round no goal ended (a draw); a goal has already ended its own
+			if pacing ~= nil then
+				pacing:RoundEnded(nil)
+			end
 			court:Stop()
 		end,
 
