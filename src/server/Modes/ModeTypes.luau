@@ -50,6 +50,13 @@ export type ModeRules = {
 	-- Moves the Participant's freshly loaded character to where the mode wants
 	-- it. False, or a mode without it, uses the Venue's spawns.
 	PlaceCharacter: ((player: Player, character: Model) -> boolean)?,
+	-- A round just ended because outPlayer left it, or ended another way (nil),
+	-- and the Participants still in the Match are the survivors. The mode
+	-- rebuilds whatever the next round needs. It runs again, without a new
+	-- intermission, for a Participant who leaves during the intermission. Needs
+	-- RoundConfig.ResetCharacters = false: the survivors are placed again, not
+	-- respawned.
+	OnRoundEnd: ((outPlayer: Player?) -> ())?,
 }
 
 export type RulesFactory = (context: MatchContext) -> ModeRules

@@ -10,6 +10,10 @@ local Module = {
 	Afk = "Afk",
 	-- Team number within the current Arena Match
 	Team = "Team",
+	-- The Player's color for the Arena Match they are in (a Color3), kept
+	-- until the Match's Session ends so the Goal feed can still color an
+	-- eliminated Player; their Wall and name in the Match use it too
+	MatchColor = "MatchColor",
 	-- True while the Player's Session has a Court, so the client binds the
 	-- strike and dash controls only then
 	InCourt = "InCourt",

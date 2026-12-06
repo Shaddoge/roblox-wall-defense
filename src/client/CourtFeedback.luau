@@ -6,7 +6,9 @@
 	Court:SetPanelHeight): the owner's name above each owned Wall, a marker on
 	each Panel that flashes when the ball hits it, one Danger Zone strip behind
 	each Wall that lights up once any of its Panels breaks, the outline of each
-	Territory on the floor, and a banner telling a Player who scored on them.
+	Territory on the floor, an arrow on the floor showing where the ball will
+	launch while it rests before a launch, and a banner telling a Player who
+	scored on them.
 	The strip and outline take the color of their Wall, so a Territory reads as
 	one color. It reads the Court model's attributes (see CourtAttributes) and
 	decides nothing. A Court with no Territories (Solo Practice) shows nothing,
@@ -26,6 +28,7 @@ local Trove = require(ReplicatedStorage.Packages.trove)
 local BallSimulation = require(ReplicatedStorage.Shared.BallSimulation)
 local CourtAttributes = require(ReplicatedStorage.Shared.CourtAttributes)
 local CourtBallMessage = require(ReplicatedStorage.Shared.CourtBallMessage)
+local PlayerAttributes = require(ReplicatedStorage.Shared.PlayerAttributes)
 local WallDefenseConfig = require(ReplicatedStorage.Shared.WallDefenseConfig)
 
 type PanelView = {
@@ -59,6 +62,9 @@ export type CourtFeedback = typeof(setmetatable(
 		_Parent: Instance,
 		-- Keyed by the Wall's side index; made once its owner is known
 		_Walls: { [number]: WallView? },
+		-- The launch arrow; parented only while a launch is pending
+		_ArrowShaft: Part,
+		_ArrowHead: Part,
 		_BannerGui: ScreenGui,
 		_Banner: TextLabel,
 		_BannerScale: UIScale,
@@ -90,6 +96,15 @@ local NAME_SIZE = UDim2.fromOffset(220, 20)
 local NAME_TEXT_SIZE = 14
 local OWN_COLOR = Color3.fromRGB(90, 220, 130)
 local OPPONENT_COLOR = Color3.fromRGB(255, 110, 110)
+-- The launch arrow starts this far from the ball, and its shaft is this long
+local ARROW_GAP_STUDS = 3
+local ARROW_SHAFT_LENGTH_STUDS = 12
+local ARROW_WIDTH_STUDS = 1.4
+local ARROW_THICKNESS_STUDS = 0.1
+-- A square turned 45 degrees at the tip, so its corner points along the shaft
+local ARROW_HEAD_STUDS = 4
+local ARROW_COLOR = Color3.fromRGB(255, 220, 80)
+local ARROW_TRANSPARENCY = 0.15
 local BANNER_TEXT_SIZE = 40
 local BANNER_COLOR = Color3.fromRGB(255, 110, 110)
 local BANNER_START_SCALE = 0.7
@@ -334,6 +349,18 @@ local function playBanner(self: CourtFeedback, isShown: boolean, onHidden: (() -
 	scaleTween:Play()
 end
 
+-- A name goes into rich text, where its own markup characters must not count
+local function escapeRichText(text: string): string
+	local escaped = text:gsub("[&<>\"']", {
+		["&"] = "&amp;",
+		["<"] = "&lt;",
+		[">"] = "&gt;",
+		['"'] = "&quot;",
+		["'"] = "&apos;",
+	})
+	return escaped
+end
+
 local function updateBanner(self: CourtFeedback)
 	-- Only the Player who was scored on sees it; the Goal feed tells everyone else
 	local scorerId: unknown = nil
@@ -354,14 +381,43 @@ local function updateBanner(self: CourtFeedback)
 	if scorerId == player.UserId or scorerId == 0 then
 		self._Banner.Text = "SELF GOAL"
 	else
-		self._Banner.Text = `{if scorer then scorer.DisplayName else "OPPONENT"} SCORED ON YOU`
+		local name = if scorer then scorer.DisplayName else "OPPONENT"
+		local color = if scorer then scorer:GetAttribute(PlayerAttributes.MatchColor) else nil
+		if typeof(color) == "Color3" then
+			self._Banner.Text = `<font color="#{color:ToHex()}">{escapeRichText(name)}</font> SCORED ON YOU`
+		else
+			self._Banner.Text = `{escapeRichText(name)} SCORED ON YOU`
+		end
 	end
 	if not self._BannerShown then
 		playBanner(self, true, nil)
 	end
 end
 
+-- Shows the arrow while the model says a launch is pending, else removes it
+local function updateArrow(self: CourtFeedback)
+	local model = self._Model
+	local from = model:GetAttribute(CourtAttributes.LaunchFrom)
+	local direction = model:GetAttribute(CourtAttributes.LaunchDirection)
+	local shaft = self._ArrowShaft
+	local head = self._ArrowHead
+	if typeof(from) ~= "Vector3" or typeof(direction) ~= "Vector3" then
+		shaft.Parent = nil
+		head.Parent = nil
+		return
+	end
+
+	local origin = from + Vector3.new(0, FLOOR_LIFT_STUDS, 0) + direction * ARROW_GAP_STUDS
+	local shaftCenter = origin + direction * (ARROW_SHAFT_LENGTH_STUDS / 2)
+	shaft.CFrame = CFrame.lookAt(shaftCenter, shaftCenter + direction)
+	local tip = origin + direction * ARROW_SHAFT_LENGTH_STUDS
+	head.CFrame = CFrame.lookAt(tip, tip + direction) * CFrame.Angles(0, math.rad(45), 0)
+	shaft.Parent = self._Parent
+	head.Parent = self._Parent
+end
+
 local function refresh(self: CourtFeedback)
+	updateArrow(self)
 	for _, territory in self._Territories do
 		local owner = self._Model:GetAttribute(CourtAttributes.owner(territory.Id))
 		if typeof(owner) == "number" then
@@ -386,6 +442,7 @@ local function createBanner(): (ScreenGui, TextLabel, UIScale)
 	banner.FontFace = Font.fromEnum(Enum.Font.GothamBlack)
 	banner.TextSize = BANNER_TEXT_SIZE
 	banner.TextScaled = true
+	banner.RichText = true
 	banner.TextColor3 = BANNER_COLOR
 	banner.TextStrokeTransparency = 0
 	banner.Visible = false
@@ -411,6 +468,10 @@ end
 function Module.new(parent: Instance, model: Model, sync: CourtBallMessage.Sync): CourtFeedback
 	local trove = Trove.new()
 	local bannerGui, banner, bannerScale = createBanner()
+	local arrowShaft = trove:Add(createPart("LaunchArrowShaft", ARROW_COLOR, ARROW_TRANSPARENCY))
+	arrowShaft.Size = Vector3.new(ARROW_WIDTH_STUDS, ARROW_THICKNESS_STUDS, ARROW_SHAFT_LENGTH_STUDS)
+	local arrowHead = trove:Add(createPart("LaunchArrowHead", ARROW_COLOR, ARROW_TRANSPARENCY))
+	arrowHead.Size = Vector3.new(ARROW_HEAD_STUDS, ARROW_THICKNESS_STUDS, ARROW_HEAD_STUDS)
 	local self = setmetatable({
 		_Model = model,
 		_Frame = sync.Frame,
@@ -420,6 +481,8 @@ function Module.new(parent: Instance, model: Model, sync: CourtBallMessage.Sync)
 		_Territories = sync.Territories,
 		_Parent = parent,
 		_Walls = {},
+		_ArrowShaft = arrowShaft,
+		_ArrowHead = arrowHead,
 		_BannerGui = bannerGui,
 		_Banner = banner,
 		_BannerScale = bannerScale,

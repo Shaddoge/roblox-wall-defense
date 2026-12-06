@@ -25,6 +25,7 @@ local Trove = require(ReplicatedStorage.Packages.trove)
 
 local ArenaLayout = require(ReplicatedStorage.Shared.ArenaLayout)
 local BallSimulation = require(ReplicatedStorage.Shared.BallSimulation)
+local CourtAttributes = require(ReplicatedStorage.Shared.CourtAttributes)
 local CourtBallMessage = require(ReplicatedStorage.Shared.CourtBallMessage)
 local StrikeAim = require(ReplicatedStorage.Shared.StrikeAim)
 local StrikeTrace = require(ReplicatedStorage.Shared.StrikeTrace)
@@ -214,6 +215,9 @@ export type Court = typeof(setmetatable(
 		_RelaunchAt: number?,
 		-- The Territory the pending relaunch goes toward; nil is the default
 		_RelaunchToward: TerritoryId?,
+		-- The direction chosen for the pending launch, shown to clients before it
+		-- happens; nil when the launch has not been planned (see _ScheduleLaunch)
+		_PlannedDirection: Vector2?,
 		_Connection: RBXScriptConnection?,
 		_IsDestroyed: boolean,
 		_Trove: Trove.Trove,
@@ -349,6 +353,7 @@ local function newCourt(model: Model, geometry: Geometry): Court
 		_MissClock = nil,
 		_RelaunchAt = nil,
 		_RelaunchToward = nil,
+		_PlannedDirection = nil,
 		_Connection = nil,
 		_IsDestroyed = false,
 		_Trove = trove,
@@ -899,9 +904,11 @@ function Module.TryStrike(
 end
 
 --[[
-	Starts the simulation and launches the first ball, toward the Territory
-	given (default the first side's, which is seat 1's Wall, or the Solo
-	Court's near wall). Does nothing if the Court is already running or
+	Starts the simulation and launches the first ball after
+	Ball.LaunchTelegraphSeconds, toward the Territory given (default the first
+	side's, which is seat 1's Wall, or the Solo Court's near wall). Until then
+	the ball rests, clients are shown an arrow (see CourtAttributes) and strikes
+	are refused as NotLaunched. Does nothing if the Court is already running or
 	destroyed.
 ]]
 function Module.Start(self: Court, launchToward: TerritoryId?)
@@ -913,7 +920,7 @@ function Module.Start(self: Court, launchToward: TerritoryId?)
 	self._Connection = self._Trove:Connect(RunService.Heartbeat, function()
 		self:_OnHeartbeat(workspace:GetServerTimeNow())
 	end)
-	self:_Launch(launchToward)
+	self:_ScheduleLaunch(launchToward, WallDefenseConfig.Ball.LaunchTelegraphSeconds)
 end
 
 --[[
@@ -932,6 +939,7 @@ function Module.Stop(self: Court)
 	self._MissClock = nil
 	self._RelaunchAt = nil
 	self._RelaunchToward = nil
+	self:_ClearLaunchPlan()
 	table.clear(self._PendingHits)
 	self._PendingGoal = nil
 	self:_AdvanceGeneration()
@@ -952,8 +960,7 @@ function Module.Relaunch(self: Court, launchToward: TerritoryId)
 		return
 	end
 
-	self._RelaunchToward = launchToward
-	self._RelaunchAt = self._Clock + WallDefenseConfig.Ball.RelaunchDelaySeconds
+	self:_ScheduleLaunch(launchToward, WallDefenseConfig.Ball.RelaunchDelaySeconds)
 end
 
 --[[
@@ -1095,15 +1102,59 @@ function Module.Destroy(self: Court)
 	self._Trove:Destroy()
 end
 
-function Module._Launch(self: Court, launchToward: TerritoryId?)
+-- Toward the Territory's Wall (default the first side's), off to one side by a
+-- random share up to Ball.LaunchSpread
+function Module._PickDirection(self: Court, launchToward: TerritoryId?): Vector2
 	local config = WallDefenseConfig.Ball
 	local sideways = self._Random:NextNumber(-config.LaunchSpread, config.LaunchSpread)
 	local territory = if launchToward then self._TerritoryById[launchToward] else nil
 	local outward = -self._Polygon[if territory then territory.Side else 1].Normal
 	-- The spread is across the direction of the launch
-	local direction = outward + Vector2.new(-outward.Y, outward.X) * sideways
+	return outward + Vector2.new(-outward.Y, outward.X) * sideways
+end
 
-	self._Ball = BallSimulation.new(self._LaunchPosition, direction, config.Speed)
+--[[
+	Holds the ball at rest and launches it after delaySeconds, in a direction
+	chosen now so clients can be shown it. Strikes are refused until then.
+]]
+function Module._ScheduleLaunch(self: Court, launchToward: TerritoryId?, delaySeconds: number)
+	self._RelaunchToward = launchToward
+	self._RelaunchAt = self._Clock + delaySeconds
+	self._PlannedDirection = self:_PickDirection(launchToward)
+	self:_PublishLaunchPlan()
+end
+
+-- Sets the attributes clients draw the launch arrow from (see CourtAttributes)
+function Module._PublishLaunchPlan(self: Court)
+	local direction = self._PlannedDirection
+	local launchAt = self._RelaunchAt
+	if direction == nil or launchAt == nil then
+		return
+	end
+
+	local model = self.Model
+	local from =
+		self._Frame:PointToWorldSpace(Vector3.new(self._LaunchPosition.X, self._FloorTop, self._LaunchPosition.Y))
+	local worldDirection = self._Frame:VectorToWorldSpace(Vector3.new(direction.X, 0, direction.Y))
+	model:SetAttribute(CourtAttributes.LaunchFrom, from)
+	model:SetAttribute(CourtAttributes.LaunchDirection, worldDirection.Unit)
+	model:SetAttribute(CourtAttributes.LaunchAt, self._ClockOrigin + launchAt)
+end
+
+function Module._ClearLaunchPlan(self: Court)
+	self._PlannedDirection = nil
+	local model = self.Model
+	model:SetAttribute(CourtAttributes.LaunchAt, nil)
+	model:SetAttribute(CourtAttributes.LaunchFrom, nil)
+	model:SetAttribute(CourtAttributes.LaunchDirection, nil)
+end
+
+function Module._Launch(self: Court, launchToward: TerritoryId?)
+	local config = WallDefenseConfig.Ball
+	local direction = self._PlannedDirection or self:_PickDirection(launchToward)
+	self:_ClearLaunchPlan()
+
+	self._Ball = BallSimulation.new(self._LaunchPosition, direction, config.LaunchSpeed)
 	self._BallClock = self._Clock
 	self._MissClock = nil
 	self._RelaunchAt = nil
@@ -1295,6 +1346,7 @@ function Module._OnHeartbeat(self: Court, serverTime: number)
 		-- The baseline starts a new mapping at the end of the skipped interval.
 		self._ClockOrigin = serverTime - (self._Clock + self._Accumulator)
 		self._LastClockResetAt = serverTime
+		self:_PublishLaunchPlan()
 		self._DroppedSeconds += dropped
 		table.clear(self._History)
 		self:_AdvanceGeneration()

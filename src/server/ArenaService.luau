@@ -20,6 +20,7 @@
 
 local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local StarterPlayer = game:GetService("StarterPlayer")
 
 local Signal = require(ReplicatedStorage.Packages.signal)
 local Trove = require(ReplicatedStorage.Packages.trove)
@@ -87,11 +88,18 @@ local phaseThread: thread? = nil
 local speedUpThreads: { thread } = {}
 local speedLevel = 0
 local matchTimeoutThread: thread? = nil
+-- A round's pending reset of its survivors, while the goal plays out
+local resetThread: thread? = nil
 local roundNumber = 0
 -- Goals credited this Match, and the credited killer for a death already in progress
 local goalCounts: { [Player]: number? } = {}
 local pendingKillers: { [Player]: Player? } = {}
 local pendingAssists: { [Player]: { Player }? } = {}
+-- Participants being eliminated without dying, until they leave the Match
+local pendingEliminations: { [Player]: true? } = {}
+-- Eliminated without dying: out of the Match, but still standing in the Arena
+-- until the Arena changes or the Match ends
+local awaitingLobby: { [Player]: true? } = {}
 -- Set once the Outcome Rewards are granted, so a Match never pays out twice
 local hasGrantedOutcome = false
 local frozenRoots: { [Player]: BasePart? } = {}
@@ -152,11 +160,25 @@ local function findLobbySpawn(): BasePart?
 	return nil
 end
 
+-- A mode may have taken away jumping (see Court:PrepareCharacter), so the
+-- Lobby gets the place's own values back
+local function restoreJumping(character: Model)
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	if humanoid ~= nil then
+		humanoid.UseJumpPower = StarterPlayer.CharacterUseJumpPower
+		humanoid.JumpHeight = StarterPlayer.CharacterJumpHeight
+		humanoid.JumpPower = StarterPlayer.CharacterJumpPower
+	end
+end
+
 local function moveToLobby(player: Player)
 	local character = player.Character
 	local spawnLocation = lobbySpawn
-	if character ~= nil and spawnLocation ~= nil then
-		character:PivotTo(spawnLocation.CFrame + Vector3.new(0, SPAWN_HEIGHT, 0))
+	if character ~= nil then
+		restoreJumping(character)
+		if spawnLocation ~= nil then
+			character:PivotTo(spawnLocation.CFrame + Vector3.new(0, SPAWN_HEIGHT, 0))
+		end
 	end
 end
 
@@ -322,6 +344,18 @@ local function setWalkSpeed(player: Player, walkSpeed: number)
 	end
 end
 
+-- Moves the Participants eliminated without dying to the Lobby
+local function sendEliminatedToLobby()
+	local waiting = awaitingLobby
+	awaitingLobby = {}
+	for player in waiting do
+		if player.Parent ~= nil then
+			setWalkSpeed(player, BASE_WALK_SPEED)
+			moveToLobby(player)
+		end
+	end
+end
+
 local function onSpeedUp(level: number)
 	local currentSession = matchSession
 	if currentSession == nil then
@@ -336,6 +370,14 @@ local function endActive()
 	local rules = matchRules
 	if rules ~= nil then
 		rules.OnActiveEnd()
+	end
+end
+
+local function clearReset()
+	local thread = resetThread
+	if thread ~= nil then
+		task.cancel(thread)
+		resetThread = nil
 	end
 end
 
@@ -354,11 +396,13 @@ local function endMatch()
 	end
 
 	local participants = currentSession:GetParticipants()
+	sendEliminatedToLobby()
 	matchSession = nil
 	matchMode = nil
 	startingTeams = {}
 	clearSpeedUps()
 	clearMatchTimeout()
+	clearReset()
 	endActive()
 	matchRules = nil
 	setMatchPhase(nil)
@@ -443,6 +487,7 @@ local function finishMatch(winningTeam: number?, detail: string?)
 	end
 	clearSpeedUps()
 	clearMatchTimeout()
+	clearReset()
 	endActive()
 
 	local resultText = "Draw"
@@ -460,27 +505,105 @@ end
 -- Assigned below; rounds start the next round when an intermission ends.
 local startActive: () -> ()
 
+-- The Player's name as rich text, in their Match color when the mode gave one
+local function describePlayer(player: Player): string
+	local name = player.DisplayName:gsub("[&<>\"']", {
+		["&"] = "&amp;",
+		["<"] = "&lt;",
+		[">"] = "&gt;",
+		['"'] = "&quot;",
+		["'"] = "&apos;",
+	})
+	local color = player:GetAttribute(PlayerAttributes.MatchColor)
+	if typeof(color) == "Color3" then
+		return `<font color="#{color:ToHex()}">{name}</font>`
+	end
+	return name
+end
+
+--[[
+	Resets the survivors for the next round: the mode rebuilds its Arena
+	(OnRoundEnd), then each survivor gets a fresh character, or with
+	ResetCharacters = false keeps theirs and is placed again.
+]]
+local function resetSurvivors(outPlayer: Player?)
+	local currentSession = matchSession
+	local rules = matchRules
+	local mode = matchMode
+	local rounds = if mode ~= nil then mode.Rounds else nil
+	if currentSession == nil or rules == nil or rounds == nil then
+		return
+	end
+
+	-- Before the Arena changes, so nobody is left standing on the old floor
+	sendEliminatedToLobby()
+	local onRoundEnd = rules.OnRoundEnd
+	if onRoundEnd ~= nil then
+		onRoundEnd(outPlayer)
+	end
+
+	for _, player in currentSession:GetParticipants() do
+		if rounds.ResetCharacters ~= false then
+			task.spawn(function()
+				player:LoadCharacter()
+			end)
+			continue
+		end
+
+		-- A dead survivor is placed by enterCharacter when they respawn
+		local character = player.Character
+		local humanoid = if character ~= nil then character:FindFirstChildOfClass("Humanoid") else nil
+		if character ~= nil and humanoid ~= nil and humanoid.Health > 0 then
+			placedCount += 1
+			task.spawn(placeOnVenueAsync, player, character, placedCount)
+		end
+	end
+end
+
 --[[
 	Ends the current round, either because a Participant was eliminated or
-	because the round timer ran out (a drawn round). The survivors get fresh
-	characters at the spawns and are held in place for the intermission.
+	because the round timer ran out (a drawn round). The survivors are reset
+	after RoundConfig.ResetDelaySeconds, so the goal can play out first, and are
+	held in place for the rest of the intermission. A mode with OnRoundEnd
+	hears of a Participant who leaves during the intermission too, which does
+	not restart it; one who leaves before the delay is over is counted when it
+	ends.
 ]]
 local function endRound(outPlayer: Player?)
 	local mode = matchMode
 	local currentSession = matchSession
+	local rules = matchRules
 	local rounds = if mode ~= nil then mode.Rounds else nil
-	if matchPhase ~= "Active" or currentSession == nil or rounds == nil then
+	if currentSession == nil or rules == nil or rounds == nil then
 		return
 	end
 
-	clearSpeedUps()
-	local result = if outPlayer ~= nil then `{outPlayer.DisplayName} is out!` else `Round {roundNumber} draw`
-	MatchmakingStateStore.set("RoundResult", result)
-	setMatchPhase("Intermission", rounds.IntermissionSeconds, startActive)
-	for _, player in currentSession:GetParticipants() do
-		task.spawn(function()
-			player:LoadCharacter()
+	local isRepeat = matchPhase == "Intermission" and rules.OnRoundEnd ~= nil
+	if matchPhase ~= "Active" and not isRepeat then
+		return
+	end
+
+	local delay = math.min(rounds.ResetDelaySeconds or 0, rounds.IntermissionSeconds)
+	if isRepeat and resetThread ~= nil then
+		return
+	end
+
+	if not isRepeat then
+		clearSpeedUps()
+		local result = if outPlayer ~= nil then `{describePlayer(outPlayer)} is out!` else `Round {roundNumber} draw`
+		MatchmakingStateStore.set("RoundResult", result)
+		setMatchPhase("Intermission", rounds.IntermissionSeconds, startActive)
+	end
+
+	if delay > 0 then
+		resetThread = task.delay(delay, function()
+			resetThread = nil
+			if matchSession == currentSession and matchPhase == "Intermission" then
+				resetSurvivors(outPlayer)
+			end
 		end)
+	else
+		resetSurvivors(outPlayer)
 	end
 end
 
@@ -523,6 +646,7 @@ startActive = function()
 		return
 	end
 
+	clearReset()
 	for player in frozenRoots do
 		unfreeze(player)
 	end
@@ -568,6 +692,7 @@ local function onParticipantRemoved(player: Player)
 	player:SetAttribute(PlayerAttributes.Team, nil)
 	goalCounts[player] = nil
 	pendingKillers[player] = nil
+	pendingEliminations[player] = nil
 	unfreeze(player)
 
 	local trove = participantTroves[player]
@@ -625,6 +750,8 @@ function Module.startMatch(mode: ArenaMode, players: { Player }): boolean
 	goalCounts = {}
 	pendingKillers = {}
 	pendingAssists = {}
+	pendingEliminations = {}
+	awaitingLobby = {}
 	hasGrantedOutcome = false
 	setMatchPhase("Countdown", COUNTDOWN_SECONDS, startActive)
 	-- Assigned before anyone joins, so ParticipantAdded can publish the Team
@@ -679,7 +806,8 @@ end
 --[[
 	How a mode eliminates a Participant. It defeats their character, and the
 	usual death handling removes them from the Match and returns them to the
-	Lobby. Returns false when the Player is not in the current Match. Pass the
+	Lobby; a mode with EliminationKillsCharacter = false removes them and moves
+	their living character to the Lobby instead. Returns false when the Player is not in the current Match. Pass the
 	killer, if the mode has one, to credit them the Goal, and any Participants
 	the mode counts as assisting to pay them the assist Coins.
 ]]
@@ -687,6 +815,26 @@ function Module.eliminate(player: Player, killer: Player?, assists: { Player }?)
 	local currentSession = matchSession
 	if currentSession == nil or not currentSession:HasParticipant(player) then
 		return false
+	end
+
+	local mode = matchMode
+	if mode ~= nil and mode.EliminationKillsCharacter == false then
+		if pendingEliminations[player] then
+			return false
+		end
+
+		-- Deferred, as a death's handler would be: the caller is still in the
+		-- middle of the rules that decided this
+		pendingEliminations[player] = true
+		pendingKillers[player] = killer
+		pendingAssists[player] = if assists ~= nil then table.clone(assists) else nil
+		task.defer(function()
+			if matchSession == currentSession and currentSession:HasParticipant(player) then
+				onParticipantDied(player)
+				awaitingLobby[player] = true
+			end
+		end)
+		return true
 	end
 
 	local character = player.Character

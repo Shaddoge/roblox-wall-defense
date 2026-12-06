@@ -7,6 +7,7 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local PlayerAttributes = require(ReplicatedStorage.Shared.PlayerAttributes)
 local ArenaService = require(script.Parent.ArenaService)
 
 local GoalFeed = ReplicatedStorage.Shared.Remotes.GoalFeed :: RemoteEvent
@@ -14,7 +15,10 @@ local GoalFeed = ReplicatedStorage.Shared.Remotes.GoalFeed :: RemoteEvent
 local function onParticipantEliminated(victim: Player, killer: Player?, killerGoals: number)
 	local killerName = if killer ~= nil then killer.DisplayName else nil
 	local killerUserId = if killer ~= nil then killer.UserId else nil
-	GoalFeed:FireAllClients(victim.DisplayName, killerName, killerUserId, killerGoals)
+	-- Each name is shown in its Player's Match color, when the mode gave one
+	local victimColor = victim:GetAttribute(PlayerAttributes.MatchColor)
+	local killerColor = if killer ~= nil then killer:GetAttribute(PlayerAttributes.MatchColor) else nil
+	GoalFeed:FireAllClients(victim.DisplayName, killerName, killerUserId, killerGoals, victimColor, killerColor)
 end
 
 local Module = {}

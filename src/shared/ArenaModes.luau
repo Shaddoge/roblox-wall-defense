@@ -17,6 +17,14 @@ export type RoundConfig = {
 	-- it out for rounds that only end by elimination.
 	RoundSeconds: number?,
 	IntermissionSeconds: number,
+	-- Seconds after the round ends before its survivors are reset (and a mode
+	-- rebuilds its Arena), counted within the intermission, which it caps. For
+	-- effects that need the old Arena standing. Defaults to 0.
+	ResetDelaySeconds: number?,
+	-- False keeps each survivor's living character through the intermission and
+	-- places it again through the mode's PlaceCharacter, instead of respawning
+	-- it. Defaults to true.
+	ResetCharacters: boolean?,
 }
 
 export type ArenaMode = {
@@ -34,6 +42,9 @@ export type ArenaMode = {
 	MatchSeconds: number,
 	-- Seconds into active play at which the mode speeds up, in ascending order
 	SpeedUpSeconds: { number },
+	-- False eliminates a Participant without defeating their character: they
+	-- leave the Match and are moved to the Lobby alive. Defaults to true.
+	EliminationKillsCharacter: boolean?,
 	-- Rounds need an elimination condition to end them, so they require LastStanding
 	Rounds: RoundConfig?,
 }

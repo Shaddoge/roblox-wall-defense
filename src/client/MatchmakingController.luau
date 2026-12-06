@@ -246,6 +246,8 @@ local function buildHudAsync(replica: ReplicaClient.Replica)
 				TextColor3 = Color3.new(1, 1, 1),
 				TextStrokeTransparency = 0,
 				FontFace = Font.fromEnum(Enum.Font.GothamBlack),
+				-- The server colors a Player's name in a round result
+				RichText = true,
 				Visible = isStripVisible,
 			}),
 			scope:New("Frame")({

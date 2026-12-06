@@ -21,6 +21,7 @@ export type Data = {
 	MatchPhaseEndsAt: number?,
 	MatchResult: string?,
 	Round: number?,
+	-- Rich text: a Player's name may be in their Match color
 	RoundResult: string?,
 	SpeedLevel: number?,
 	SpeedUpAt: number?,

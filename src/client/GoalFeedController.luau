@@ -35,6 +35,9 @@ type Row = {
 	KillerName: string?,
 	VictimName: string,
 	KillerGoals: number,
+	-- The Players' Match colors, when the mode gave them
+	KillerColor: Color3?,
+	VictimColor: Color3?,
 	IsOwnKo: boolean,
 	IsShown: Fusion.Value<boolean>,
 }
@@ -100,14 +103,14 @@ local function createRow(_use: Fusion.Use, scope: Fusion.Scope<typeof(Fusion)>, 
 	local labels = {}
 	local killerName = row.KillerName
 	if killerName ~= nil then
-		table.insert(labels, createLabel(scope, killerName, Color3.new(1, 1, 1), 1))
+		table.insert(labels, createLabel(scope, killerName, row.KillerColor or Color3.new(1, 1, 1), 1))
 		table.insert(labels, createGoalIcon(scope, 2))
-		table.insert(labels, createLabel(scope, row.VictimName, VICTIM_COLOR, 3))
+		table.insert(labels, createLabel(scope, row.VictimName, row.VictimColor or VICTIM_COLOR, 3))
 		if row.KillerGoals > 1 then
 			table.insert(labels, createLabel(scope, `{row.KillerGoals}x`, Color3.new(1, 1, 1), 4))
 		end
 	else
-		table.insert(labels, createLabel(scope, row.VictimName, VICTIM_COLOR, 1))
+		table.insert(labels, createLabel(scope, row.VictimName, row.VictimColor or VICTIM_COLOR, 1))
 		table.insert(labels, createLabel(scope, "is out", Color3.new(1, 1, 1), 2))
 	end
 
@@ -188,7 +191,14 @@ local function buildFeedAsync()
 	table.insert(
 		scope,
 		goalFeed.OnClientEvent:Connect(
-			function(victimName: unknown, killerName: unknown, killerUserId: unknown, killerGoals: unknown)
+			function(
+				victimName: unknown,
+				killerName: unknown,
+				killerUserId: unknown,
+				killerGoals: unknown,
+				victimColor: unknown,
+				killerColor: unknown
+			)
 				if typeof(victimName) ~= "string" then
 					return
 				end
@@ -197,6 +207,8 @@ local function buildFeedAsync()
 					KillerName = if typeof(killerName) == "string" then killerName else nil,
 					VictimName = victimName,
 					KillerGoals = if typeof(killerGoals) == "number" then killerGoals else 0,
+					KillerColor = if typeof(killerColor) == "Color3" then killerColor else nil,
+					VictimColor = if typeof(victimColor) == "Color3" then victimColor else nil,
 					IsOwnKo = typeof(killerUserId) == "number" and killerUserId == player.UserId,
 					IsShown = scope:Value(true),
 				}

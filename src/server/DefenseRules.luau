@@ -13,12 +13,11 @@
 	behind it is open. The owner is eliminated when the ball reaches the Goal
 	Area through any broken Panel. A goal is credited to the last striker, if
 	they are another Participant still in the Match; a self goal goes to the
-	one opponent left, if there is only one. With two or more Participants
-	left, the eliminated side becomes a neutral reflecting wall (survivors keep
-	their hits, nothing is restored) and the ball relaunches from the center
-	toward the Player credited with the goal, else a random survivor. When one Participant is left they win and the
-	ball stops. Hits last as long as this object does. Nobody's character is
-	touched.
+	one opponent left, if there is only one. The ball stops at every goal, and
+	with one Participant left they win. With two or more left, the caller builds
+	the next Court and Rebinds these rules to it: survivors keep their hits, and
+	Panels that were broken or damaged look the same on the new Court. Hits last
+	as long as this object does. Nobody's character is touched.
 
 	Each hit lowers the Panel's part in proportion to the hits left, and the
 	owners and the result are set as attributes on the Court's model (see
@@ -62,12 +61,13 @@ export type DefenseRules = typeof(setmetatable(
 		-- The winner, or nil if nobody is left alive
 		Finished: Signal.Signal<Player?>,
 		_Court: Court.Court,
+		-- Holds the connections to the current Court only
+		_CourtTrove: Trove.Trove,
 		_HitsPerPanel: number,
 		-- Each Participant's hits left per Panel, counting from the Wall side's Start
 		_HitsLeft: { [Player]: { number }? },
 		_Eliminated: { [Player]: true? },
 		_IsFinished: boolean,
-		_Random: Random,
 		_Trove: Trove.Trove,
 	},
 	Module
@@ -102,12 +102,6 @@ function Module.new(court: Court.Court, participants: { Player }, options: Defen
 		hitsLeft[player] = panels
 	end
 
-	-- Published for the clients to draw (see CourtAttributes)
-	for _, player in participants do
-		local territoryId = court:GetTerritoryOf(player) :: Court.TerritoryId
-		court.Model:SetAttribute(CourtAttributes.owner(territoryId), player.UserId)
-	end
-
 	local trove = Trove.new()
 	local self = setmetatable({
 		PanelHit = trove:Add(Signal.new() :: Signal.Signal<Player, number, number, Player?>),
@@ -115,21 +109,62 @@ function Module.new(court: Court.Court, participants: { Player }, options: Defen
 		Eliminated = trove:Add(Signal.new() :: Signal.Signal<Player, Player?>),
 		Finished = trove:Add(Signal.new() :: Signal.Signal<Player?>),
 		_Court = court,
+		_CourtTrove = trove:Extend(),
 		_HitsPerPanel = hitsPerPanel,
 		_HitsLeft = hitsLeft,
 		_Eliminated = {},
 		_IsFinished = false,
-		_Random = Random.new(),
 		_Trove = trove,
 	}, Module)
 
-	trove:Connect(court.WallHitCommitted, function(territoryId: Court.TerritoryId, panel: number, striker: Player?)
-		self:_OnPanelHit(territoryId, panel, striker)
-	end)
-	trove:Connect(court.GoalCommitted, function(territoryId: Court.TerritoryId, panel: number, striker: Player?)
-		self:_OnGoal(territoryId, panel, striker)
-	end)
+	self:_Attach(court, participants)
 	return self
+end
+
+--[[
+	Moves the rules to the Court that replaces the current one, for the
+	participants who remain. Each must already own a Territory on it with as
+	many Panels as their Wall had. Everyone else is dropped, and the Court's
+	Panels are redrawn broken or lowered to match each participant's hits.
+	Errors under new's conditions, or for a participant the rules did not
+	start with.
+]]
+function Module.Rebind(self: DefenseRules, court: Court.Court, participants: { Player })
+	if #participants < 2 or #participants > MAX_PARTICIPANTS then
+		error(`DefenseRules needs 2 to {MAX_PARTICIPANTS} participants, got {#participants}`)
+	end
+
+	local remaining: { [Player]: true? } = {}
+	for _, player in participants do
+		local panels = self._HitsLeft[player]
+		local territoryId = court:GetTerritoryOf(player)
+		if panels == nil then
+			error(`DefenseRules: {player.Name} was not in the Match when the rules started`)
+		elseif territoryId == nil or court:GetPanelCount(territoryId) ~= #panels then
+			error(`DefenseRules: the Court's Territory for {player.Name} does not fit their Wall`)
+		end
+		remaining[player] = true
+	end
+
+	for player in self._HitsLeft do
+		if remaining[player] == nil then
+			self._HitsLeft[player] = nil
+		end
+	end
+	table.clear(self._Eliminated)
+	self._Court = court
+	self:_Attach(court, participants)
+
+	for _, player in participants do
+		local territoryId = court:GetTerritoryOf(player) :: Court.TerritoryId
+		for panel, hitsLeft in self._HitsLeft[player] :: { number } do
+			if hitsLeft == 0 then
+				court:BreakPanel(territoryId, panel)
+			elseif hitsLeft < self._HitsPerPanel then
+				court:SetPanelHeight(territoryId, panel, hitsLeft / self._HitsPerPanel, 0)
+			end
+		end
+	end
 end
 
 -- Nil for a Player who is not a participant or a Panel the Player does not have
@@ -145,6 +180,29 @@ end
 -- Disconnects and clears the signals. Safe to call more than once.
 function Module.Destroy(self: DefenseRules)
 	self._Trove:Destroy()
+end
+
+-- Listens to the Court, and publishes its owners for the clients to draw (see
+-- CourtAttributes)
+function Module._Attach(self: DefenseRules, court: Court.Court, participants: { Player })
+	self._CourtTrove:Clean()
+	for _, player in participants do
+		local territoryId = court:GetTerritoryOf(player) :: Court.TerritoryId
+		court.Model:SetAttribute(CourtAttributes.owner(territoryId), player.UserId)
+	end
+
+	self._CourtTrove:Connect(
+		court.WallHitCommitted,
+		function(territoryId: Court.TerritoryId, panel: number, striker: Player?)
+			self:_OnPanelHit(territoryId, panel, striker)
+		end
+	)
+	self._CourtTrove:Connect(
+		court.GoalCommitted,
+		function(territoryId: Court.TerritoryId, panel: number, striker: Player?)
+			self:_OnGoal(territoryId, panel, striker)
+		end
+	)
 end
 
 function Module._GetOwner(self: DefenseRules, territoryId: Court.TerritoryId): Player?
@@ -205,13 +263,6 @@ function Module._GetCredit(self: DefenseRules, victim: Player, striker: Player?)
 	return opponent
 end
 
--- The side of the Player credited with the goal, who gets the ball first; with
--- no credit, a random survivor's
-function Module._PickLaunchTarget(self: DefenseRules, survivors: { Player }, credited: Player?): Court.TerritoryId
-	local target = credited or survivors[self._Random:NextInteger(1, #survivors)]
-	return self._Court:GetTerritoryOf(target) :: Court.TerritoryId
-end
-
 function Module._OnGoal(self: DefenseRules, territoryId: Court.TerritoryId, panel: number, striker: Player?)
 	if self._IsFinished then
 		return
@@ -236,18 +287,13 @@ function Module._OnGoal(self: DefenseRules, territoryId: Court.TerritoryId, pane
 		end
 	end
 
-	if #survivors > 1 then
-		self._Court:CloseTerritory(territoryId)
-		self._Court:Relaunch(self:_PickLaunchTarget(survivors, credited))
-		self.Eliminated:Fire(owner, credited)
-		return
-	end
-
-	self.Eliminated:Fire(owner, credited)
-	self._IsFinished = true
-	local winner = survivors[1]
+	-- The ball rests until the caller's next Round launches it
 	self._Court:Stop()
-	self.Finished:Fire(winner)
+	self.Eliminated:Fire(owner, credited)
+	if #survivors == 1 then
+		self._IsFinished = true
+		self.Finished:Fire(survivors[1])
+	end
 end
 
 return Module

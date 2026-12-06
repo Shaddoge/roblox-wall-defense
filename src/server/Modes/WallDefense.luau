@@ -4,9 +4,11 @@
 	Wall Defense rules (Classic Defense and Breakthrough, picked by the mode's
 	Id) for an Arena Match. They build an Arena from the Layout for the
 	starting Player count, seat each Player in a Territory in seat order, and
-	play one Court under DefenseRules. A goal eliminates its victim through
-	ArenaService, and who wins is decided as in LastStanding. A Match that
-	reaches MatchSeconds is a Draw.
+	play a Court under DefenseRules. A goal eliminates its victim through
+	ArenaService, which ends the Round; the Arena then contracts to the Layout
+	for the Participants left (see contract), and the next Round launches in
+	it. Who wins is decided as in LastStanding. A Match that reaches
+	MatchSeconds is a Draw.
 
 	The Arena stays standing through the Results, so nobody falls while they
 	are shown, and is destroyed with the Match's Session.
@@ -66,38 +68,76 @@ function Module.new(context: ModeTypes.MatchContext): ModeTypes.ModeRules
 	if variant == nil then
 		error(`Wall Defense rules have no variant for Arena Mode "{mode.Id}"`)
 	end
-	local players = context.Players
-	local layoutConfig = WallDefenseConfig.Arena.Layouts[#players - 1]
-	if layoutConfig == nil then
-		error(`Wall Defense has no Arena Layout for {#players} Players`)
-	end
 
 	local session = context.Session
 	local lastStanding = LastStanding.new(context)
 	local trove = Trove.new()
 	local random = Random.new()
 
-	local layout = ArenaLayout.generate(layoutConfig)
-	local model = trove:Add(ArenaBuilder.build(layout, ARENA_ORIGIN, workspace, {
-		PanelsPerWall = variant.PanelsPerWall(),
-	}))
-	local court = trove:Add(Court.fromLayout(model, layout))
+	-- The Participants in clockwise seat order, seat 1 first. Each Round's
+	-- Layout seats the survivors in this order.
+	local seats = table.clone(context.Players)
+	-- Each Participant's color for the whole Match, by their starting seat, so
+	-- the survivors keep theirs as the Layout changes
+	local colors: { [Player]: Color3 } = {}
+	for index, player in seats do
+		local color = ArenaBuilder.seatColor(index)
+		colors[player] = color
+		player:SetAttribute(PlayerAttributes.MatchColor, color)
+	end
+	-- The model and Court of the Layout in play, replaced as the Arena contracts
+	local arenaTrove: Trove.Trove? = nil
+	-- Credited with the last goal: the next Round's ball is launched toward them
+	local lastCredited: Player? = nil
 
-	-- Each Player keeps their seat for the whole Match
-	local territoryIds = court:GetTerritoryIds()
-	for index, player in players do
-		local id = territoryIds[index]
-		if id == nil or not court:AssignTerritory(player, id) then
-			error(`Wall Defense: the Court has no Territory for {player.Name}`)
+	local function destroyArena()
+		local arena = arenaTrove
+		if arena ~= nil then
+			arenaTrove = nil
+			arena:Destroy()
 		end
 	end
-
-	CourtRegistry.register(session, court)
 	trove:Add(function()
 		CourtRegistry.unregister(session)
+		destroyArena()
+		for player in colors do
+			player:SetAttribute(PlayerAttributes.MatchColor, nil)
+		end
 	end)
 
-	local rules = trove:Add(DefenseRules.new(court, players, {
+	local function buildArena(seatOrder: { Player }): Court.Court
+		local layoutConfig = WallDefenseConfig.Arena.Layouts[#seatOrder - 1]
+		if layoutConfig == nil then
+			error(`Wall Defense has no Arena Layout for {#seatOrder} Players`)
+		end
+
+		local layout = ArenaLayout.generate(layoutConfig)
+		local arena = Trove.new()
+		local seatColors: { [number]: Color3 } = {}
+		for index, player in seatOrder do
+			seatColors[index] = colors[player]
+		end
+		local model = arena:Add(ArenaBuilder.build(layout, ARENA_ORIGIN, workspace, {
+			PanelsPerWall = variant.PanelsPerWall(),
+			SeatColors = seatColors,
+		}))
+		local newCourt = arena:Add(Court.fromLayout(model, layout))
+		arenaTrove = arena
+
+		local territoryIds = newCourt:GetTerritoryIds()
+		for index, player in seatOrder do
+			local id = territoryIds[index]
+			if id == nil or not newCourt:AssignTerritory(player, id) then
+				error(`Wall Defense: the Court has no Territory for {player.Name}`)
+			end
+		end
+		return newCourt
+	end
+
+	local court = buildArena(seats)
+	CourtRegistry.register(session, court)
+
+	local rules = trove:Add(DefenseRules.new(court, seats, {
 		HitsPerPanel = variant.HitsPerPanel(),
 	}))
 	trove:Connect(rules.PanelHit, function(player: Player, panel: number, hitsLeft: number)
@@ -109,6 +149,7 @@ function Module.new(context: ModeTypes.MatchContext): ModeTypes.ModeRules
 	-- ArenaService announces the Goal and decides the Match once the victim
 	-- leaves it
 	trove:Connect(rules.Eliminated, function(victim: Player, credited: Player?)
+		lastCredited = credited
 		context.Eliminate(victim, credited)
 	end)
 
@@ -126,9 +167,81 @@ function Module.new(context: ModeTypes.MatchContext): ModeTypes.ModeRules
 		trove:Destroy()
 	end)
 
+	local function placeCharacter(player: Player, character: Model): boolean
+		if court:IsDestroyed() or court:GetTerritoryOf(player) == nil then
+			return false
+		end
+
+		court:PrepareCharacter(character)
+		character:PivotTo(court:GetPlayerSpawn(player) + Vector3.new(0, SPAWN_HEIGHT, 0))
+		MovementGuard.rebase(player)
+		return true
+	end
+
+	--[[
+		The Participants still in the Match, clockwise, starting with the one
+		after the seat of outPlayer (seat 1 when there is none), so the
+		neighbor who was next to the loser is the first to be moved up.
+	]]
+	local function orderSurvivors(outPlayer: Player?): { Player }
+		local seatCount = #seats
+		local outIndex = if outPlayer ~= nil then table.find(seats, outPlayer) else nil
+		local first = if outIndex ~= nil then outIndex + 1 else 1
+
+		local survivors: { Player } = {}
+		for offset = 0, seatCount - 1 do
+			local player = seats[(first - 1 + offset) % seatCount + 1]
+			if session:HasParticipant(player) then
+				table.insert(survivors, player)
+			end
+		end
+		return survivors
+	end
+
+	--[[
+		Replaces the Arena with the Layout for the Participants who remain, seats
+		them clockwise from the one after outPlayer's seat, and hands their Wall
+		hits to the new Court. The old Court's id is gone from the registry, so
+		strikes, dashes and Ball messages made for it are refused or ignored, and
+		each survivor's client is sent the new geometry before the next launch.
+		Does nothing with fewer than two, as the Match is over then.
+	]]
+	local function contract(outPlayer: Player?)
+		local survivors = orderSurvivors(outPlayer)
+		if #survivors < 2 then
+			return
+		end
+
+		seats = survivors
+		-- Built after the old one is gone, as both stand at the same place
+		destroyArena()
+		court = buildArena(seats)
+		CourtRegistry.register(session, court)
+		rules:Rebind(court, seats)
+		for _, player in seats do
+			CourtBallService.resync(player)
+		end
+	end
+
 	return {
 		OnActiveStart = function()
-			court:Start(territoryIds[random:NextInteger(1, #players)])
+			-- A Participant who left before the launch, with no round to end
+			if session:GetParticipantCount() ~= #seats then
+				contract(nil)
+				for _, player in session:GetParticipants() do
+					local character = player.Character
+					if character ~= nil then
+						placeCharacter(player, character)
+					end
+				end
+			end
+
+			local credited = lastCredited
+			lastCredited = nil
+			local target = if credited ~= nil and table.find(seats, credited) ~= nil
+				then credited
+				else seats[random:NextInteger(1, #seats)]
+			court:Start(court:GetTerritoryOf(target))
 		end,
 
 		OnActiveEnd = function()
@@ -143,16 +256,9 @@ function Module.new(context: ModeTypes.MatchContext): ModeTypes.ModeRules
 			context.FinishMatch(nil)
 		end,
 
-		PlaceCharacter = function(player: Player, character: Model)
-			if court:IsDestroyed() or court:GetTerritoryOf(player) == nil then
-				return false
-			end
+		PlaceCharacter = placeCharacter,
 
-			court:PrepareCharacter(character)
-			character:PivotTo(court:GetPlayerSpawn(player) + Vector3.new(0, SPAWN_HEIGHT, 0))
-			MovementGuard.rebase(player)
-			return true
-		end,
+		OnRoundEnd = contract,
 	}
 end
 

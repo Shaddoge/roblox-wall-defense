@@ -3,7 +3,8 @@
 --[[
 	LastStanding rules: a death eliminates the Participant, and the last Team
 	with a living member wins. With rounds, an elimination that leaves several
-	Teams ends the round instead.
+	Teams ends the round instead, which a mode that rebuilds its Arena hears
+	again for each Participant who leaves during the intermission.
 ]]
 
 local ModeTypes = require(script.Parent.ModeTypes)

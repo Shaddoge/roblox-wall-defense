@@ -28,6 +28,9 @@ type Layout = ArenaLayout.Layout
 export type BuildOptions = {
 	-- Panels side by side across each Wall; default 1
 	PanelsPerWall: number?,
+	-- The color of each Wall and its Territory, by seat; a seat with none takes
+	-- seatColor(seat)
+	SeatColors: { [number]: Color3 }?,
 }
 
 local FLOOR_THICKNESS_STUDS = 2
@@ -105,12 +108,23 @@ end
 	for its side holding Panel1, Panel2, ... in order from the side's Start. The
 	first and last Panel take the footprint's corner extensions.
 ]]
-local function buildWall(layout: Layout, sideIndex: number, panelCount: number, parent: Instance, origin: CFrame)
+local function buildWall(
+	layout: Layout,
+	sideIndex: number,
+	panelCount: number,
+	seatColors: { [number]: Color3 }?,
+	parent: Instance,
+	origin: CFrame
+)
 	local config = WallDefenseConfig.Arena
 	local thickness = config.WallThicknessStuds
 	local side = layout.Sides[sideIndex]
 	local footprintCenter, footprintLength = ArenaLayout.wallFootprint(layout, sideIndex, thickness)
-	local color = if side.Seat then Module.seatColor(side.Seat) else NEUTRAL_WALL_COLOR
+	local seat = side.Seat
+	local color = NEUTRAL_WALL_COLOR
+	if seat ~= nil then
+		color = (if seatColors then seatColors[seat] else nil) or Module.seatColor(seat)
+	end
 
 	if panelCount == 1 then
 		local wall = newWallPart(side.Id, parent)
@@ -166,6 +180,7 @@ end
 ]]
 function Module.build(layout: Layout, origin: CFrame, parent: Instance, options: BuildOptions?): Model
 	local panelCount = if options then options.PanelsPerWall or 1 else 1
+	local seatColors = if options then options.SeatColors else nil
 	local model = Instance.new("Model")
 	model.Name = `Arena{layout.Participants}`
 	model:SetAttribute("Participants", layout.Participants)
@@ -204,7 +219,7 @@ function Module.build(layout: Layout, origin: CFrame, parent: Instance, options:
 		local slabHeight = -FLOOR_THICKNESS_STUDS / 2 + index * FLOOR_STACK_STUDS
 		slab.CFrame = origin * Module.frameAlong(slabCenter, slabHeight, side.Tangent)
 
-		buildWall(layout, index, if side.Kind == "Wall" then panelCount else 1, walls, origin)
+		buildWall(layout, index, if side.Kind == "Wall" then panelCount else 1, seatColors, walls, origin)
 	end
 
 	for _, territory in layout.Territories do

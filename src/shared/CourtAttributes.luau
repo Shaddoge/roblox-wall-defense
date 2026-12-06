@@ -21,4 +21,11 @@ function Module.scorer(territoryId: string): string
 	return `Scorer{territoryId}`
 end
 
+-- Set while the ball rests before a launch, and cleared when it launches: the
+-- server time of the launch, where the ball starts (world position) and its
+-- direction (world, horizontal, unit). Clients draw an arrow from them.
+Module.LaunchAt = "LaunchAt"
+Module.LaunchFrom = "LaunchFrom"
+Module.LaunchDirection = "LaunchDirection"
+
 return Module

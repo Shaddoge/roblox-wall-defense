@@ -25,8 +25,14 @@ export type WallDefenseConfig = {
 		Radius: number,
 		-- Of the ball's center above the Court floor, constant for the whole rally
 		Height: number,
-		-- Base speed: of every launch, and the lowest a bounce slows the ball to
+		-- Base speed: what strikes are measured from, and the lowest a bounce slows
+		-- the ball to
 		Speed: number,
+		-- Speed of every launch, usually below Speed so a player has time to react
+		LaunchSpeed: number,
+		-- The ball rests this long before each launch while an arrow shows its
+		-- direction
+		LaunchTelegraphSeconds: number,
 		-- A strike sends the ball at Speed times this (never above MaxSpeed), however
 		-- fast it came in, so strikes do not compound
 		StrikeSpeedMultiplier: number,
@@ -172,9 +178,14 @@ export type WallDefenseConfig = {
 		Enabled: boolean,
 		-- Which rules the Test Match plays
 		Mode: TestMatchMode,
-		-- Players per Match, 2 to 8; it plays on the Arena Layout for that count
-		Players: number,
-		-- Two-player Studio Test Matches use shared bounds and reflecting walls.
+		-- Fewest Players in Solo Practice that start a Match, 2 to 8. A Match takes
+		-- everyone practicing then, up to the Mode's MaxPlayers, and plays on the
+		-- Arena Layout for that count.
+		MinPlayers: number,
+		-- With MinPlayers practicing, how long to wait after the latest arrival
+		-- before starting, so Players joining together are in the same Match
+		GatherSeconds: number,
+		-- Studio Test Matches of two Players use shared bounds and reflecting walls.
 		StrikeOverlapPractice: boolean,
 	},
 	-- The Arena Modes a Wall Defense Match runs as through ArenaService. Not in
@@ -229,6 +240,8 @@ local Module: WallDefenseConfig = {
 		Radius = 1.5,
 		Height = 2.5,
 		Speed = 40,
+		LaunchSpeed = 20,
+		LaunchTelegraphSeconds = 1.5,
 		StrikeSpeedMultiplier = 1.5,
 		MaxSpeed = 90,
 		BounceSpeedLoss = 0,
@@ -347,7 +360,8 @@ local Module: WallDefenseConfig = {
 	TestMatch = {
 		Enabled = true,
 		Mode = "Breakthrough",
-		Players = 2,
+		MinPlayers = 2,
+		GatherSeconds = 3,
 		StrikeOverlapPractice = true,
 	},
 	-- SpeedUpSeconds stays empty until Speed Tiers replace ArenaService's
@@ -361,8 +375,10 @@ local Module: WallDefenseConfig = {
 			TeamSize = 1,
 			EndCondition = "LastStanding",
 			RulesId = "WallDefense",
+			EliminationKillsCharacter = false,
 			MatchSeconds = 300,
 			SpeedUpSeconds = {},
+			Rounds = { IntermissionSeconds = 5, ResetDelaySeconds = 3, ResetCharacters = false },
 		},
 		Breakthrough = {
 			Id = "Breakthrough",
@@ -372,8 +388,10 @@ local Module: WallDefenseConfig = {
 			TeamSize = 1,
 			EndCondition = "LastStanding",
 			RulesId = "WallDefense",
+			EliminationKillsCharacter = false,
 			MatchSeconds = 300,
 			SpeedUpSeconds = {},
+			Rounds = { IntermissionSeconds = 5, ResetDelaySeconds = 3, ResetCharacters = false },
 		},
 	},
 	Feedback = {
@@ -414,6 +432,8 @@ end
 requirePositive(Module.Ball.Radius, "Ball Radius")
 requirePositive(Module.Ball.Height, "Ball Height")
 requirePositive(Module.Ball.Speed, "Ball Speed")
+requirePositive(Module.Ball.LaunchSpeed, "Ball LaunchSpeed")
+requirePositive(Module.Ball.LaunchTelegraphSeconds, "Ball LaunchTelegraphSeconds")
 -- loss ~= loss catches NaN, which passes every range check
 local bounceLoss = Module.Ball.BounceSpeedLoss
 if bounceLoss ~= bounceLoss or bounceLoss < 0 or bounceLoss == math.huge then
@@ -488,10 +508,15 @@ for index, layoutConfig in Module.Arena.Layouts do
 	end
 end
 local maxTestPlayers = #Module.Arena.Layouts + 1
-local testPlayers = Module.TestMatch.Players
+local testPlayers = Module.TestMatch.MinPlayers
 -- testPlayers % 1 ~= 0 also catches NaN
 if testPlayers % 1 ~= 0 or testPlayers < 2 or testPlayers > maxTestPlayers then
-	error(`Wall Defense TestMatch Players must be a whole number from 2 to {maxTestPlayers}, got {testPlayers}`)
+	error(`Wall Defense TestMatch MinPlayers must be a whole number from 2 to {maxTestPlayers}, got {testPlayers}`)
+end
+local gatherSeconds = Module.TestMatch.GatherSeconds
+-- gatherSeconds ~= gatherSeconds catches NaN
+if gatherSeconds ~= gatherSeconds or gatherSeconds < 0 or gatherSeconds == math.huge then
+	error(`Wall Defense TestMatch GatherSeconds must be 0 or more and finite, got {gatherSeconds}`)
 end
 for modeName, mode in Module.ArenaModes do
 	if mode.Id ~= modeName then

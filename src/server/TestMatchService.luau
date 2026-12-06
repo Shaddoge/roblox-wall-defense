@@ -2,9 +2,11 @@
 
 --[[
 	The Test Match, a Studio-only auto-start for Wall Defense Arena Matches
-	without the Lobby or the queue. When WallDefenseConfig.TestMatch.Players
-	Players (2 to 8) are in Solo Practice and the Arena is free, it takes them
-	out of practice and starts the Arena Mode named by TestMatch.Mode through
+	without the Lobby or the queue. When at least WallDefenseConfig.TestMatch
+	.MinPlayers Players are in Solo Practice and the Arena is free, and no one
+	has joined for GatherSeconds, it takes everyone practicing (up to the Arena
+	Mode's MaxPlayers) out of practice and starts the Arena Mode named by
+	TestMatch.Mode through
 	ArenaService, which runs the Countdown, the Results and the Lobby return
 	(see Modes/WallDefense for the rules). When the Match ends it puts those
 	Players back into Solo Practice, which pairs them again for a rematch.
@@ -30,11 +32,14 @@ local SessionService = require(script.Parent.SessionService)
 local Module = {}
 
 local isEnabled = false
+-- The wait for more Players before pairing; each arrival restarts it
+local gatherThread: thread? = nil
 -- The Players of the Test Match running now, returned to practice when it ends
 local matchPlayers: { Player } = {}
 
 local function tryPair()
-	local count = WallDefenseConfig.TestMatch.Players
+	local config = WallDefenseConfig.TestMatch
+	local mode = WallDefenseConfig.ArenaModes[config.Mode]
 	if not isEnabled or not ArenaService.isVenueFree() then
 		return
 	end
@@ -43,12 +48,12 @@ local function tryPair()
 	for _, player in Players:GetPlayers() do
 		if PracticeService.isPracticing(player) then
 			table.insert(group, player)
-			if #group == count then
+			if #group == mode.MaxPlayers then
 				break
 			end
 		end
 	end
-	if #group < count then
+	if #group < config.MinPlayers then
 		return
 	end
 
@@ -57,7 +62,7 @@ local function tryPair()
 		PracticeService.release(player)
 	end
 	matchPlayers = group
-	if not ArenaService.startMatch(WallDefenseConfig.ArenaModes[WallDefenseConfig.TestMatch.Mode], group) then
+	if not ArenaService.startMatch(mode, group) then
 		warn("TestMatchService: ArenaService refused the Test Match")
 		matchPlayers = {}
 		for _, player in group do
@@ -66,7 +71,7 @@ local function tryPair()
 		return
 	end
 
-	if count == 2 and WallDefenseConfig.TestMatch.StrikeOverlapPractice then
+	if #group == 2 and config.StrikeOverlapPractice then
 		local session = ArenaService.getMatchSession()
 		local court = if session then CourtRegistry.get(session) else nil
 		if court then
@@ -78,6 +83,23 @@ local function tryPair()
 	end
 end
 
+-- Pairs once no Player has arrived for GatherSeconds, so Players who join
+-- together end up in the same Match
+local function schedulePair()
+	if not isEnabled then
+		return
+	end
+
+	local thread = gatherThread
+	if thread ~= nil then
+		task.cancel(thread)
+	end
+	gatherThread = task.delay(WallDefenseConfig.TestMatch.GatherSeconds, function()
+		gatherThread = nil
+		tryPair()
+	end)
+end
+
 local function returnToPractice(returning: { Player })
 	for _, player in returning do
 		if PlayerService.getRecord(player) ~= nil and SessionService.getSessionOf(player) == nil then
@@ -87,7 +109,7 @@ local function returnToPractice(returning: { Player })
 			CourtBallService.resync(player)
 		end
 	end
-	tryPair()
+	schedulePair()
 end
 
 local function onVenueFreed()
@@ -110,10 +132,10 @@ function Module.start()
 	-- Deferred: Solo Practice starts in its own PlayerJoined handler, and a
 	-- Player is paired only once they are in it
 	PlayerService.PlayerJoined:Connect(function()
-		task.defer(tryPair)
+		task.defer(schedulePair)
 	end)
 	ArenaService.VenueFreed:Connect(onVenueFreed)
-	task.defer(tryPair)
+	task.defer(schedulePair)
 end
 
 return Module
