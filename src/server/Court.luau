@@ -143,7 +143,7 @@ export type Court = typeof(setmetatable(
 		Id: number,
 		-- Position and velocity, in Court space, of each launch
 		BallLaunched: Signal.Signal<Vector2, Vector2, StrikeTrace.StateStamp?, number>,
-		-- Position and new velocity, in Court space, of each accepted strike
+		-- Position and new velocity, in Court space, of each accepted strike at its own moment
 		BallStruck: Signal.Signal<Vector2, Vector2, StrikeTrace.StateStamp?, CourtBallMessage.Origin?, number>,
 		BallEvent: Signal.Signal<BallSimulation.Event, StrikeTrace.StateStamp?, number>,
 		-- Where the ball came to rest because the Court was stopped (see Stop)
@@ -726,7 +726,8 @@ end
 	carried forward to now. A ball that was stopped at that moment is struck as
 	it starts moving. The rewind never reaches back before the current
 	generation began or the last Panel change. BallStruck fires with the
-	ball's state now, on a new course id.
+	ball's state just after the strike, at the strike's own moment, on a new
+	course id.
 
 	A strike clicked before a miss saves the ball even when it arrives after
 	the miss: the relaunch is canceled and clients, already sent the Miss, are
@@ -864,6 +865,10 @@ function Module.TryStrike(
 	self._LastStriker = striker
 	self._LastStrikeClock = strikeClock
 
+	-- What clients simulate forward from, so a Player's own later click can
+	-- be replayed on this course
+	local struckPosition = ball.Position
+	local struckVelocity = ball.Velocity
 	local events = BallSimulation.step(ball, self._Clock - strikeClock, self._Polygon, WallDefenseConfig.Ball)
 	local missEvent: BallSimulation.Event? = nil
 	for _, event in events do
@@ -877,14 +882,14 @@ function Module.TryStrike(
 
 	self._Ball = ball
 	self._BallClock = self._Clock
-	-- Bounces inside the window are already in the ball's state, so clients
-	-- are sent only where the ball is now
+	-- Clients are sent the ball just after the strike and simulate it forward,
+	-- so the bounces inside the window need no message of their own
 	self.BallStruck:Fire(
-		ball.Position,
-		ball.Velocity,
-		self:GetTraceStamp(),
+		struckPosition,
+		struckVelocity,
+		self:GetTraceStamp(strikeClock),
 		origin,
-		self._ClockOrigin + self._BallClock
+		self._ClockOrigin + strikeClock
 	)
 	if missEvent ~= nil and not self._IsDestroyed then
 		local contactClock = strikeClock + missEvent.Time

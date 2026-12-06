@@ -12,6 +12,10 @@
 
 		workspace:SetAttribute("StrikeFixtureStaleContext", true)
 
+	The rebuild test runs the same way, in Solo Practice:
+
+		workspace:SetAttribute("StrikeFixtureRebuild", true)
+
 	The closed-Territory check runs in a Test Match with two or more Players:
 
 		workspace:SetAttribute("StrikeFixtureClosedTerritory", true)
@@ -70,6 +74,13 @@ local SAVE_ARRIVE_AFTER_MISS_SECONDS = 0.03
 local SAVE_LEAD_SECONDS = 0.7
 local SAVE_STANDOFF_STUDS = 2
 local BESIDE_STUDS = 2
+local REBUILD_REQUEST_ATTRIBUTE = "StrikeFixtureRebuild"
+-- Long enough to inject the Strike before the held request arrives
+local REBUILD_HOLD_SECONDS = 0.5
+-- The injected Strike is made this long after the click, and judged this far
+-- back, so it begins before the click by the difference
+local REBUILD_INJECT_AFTER_CLICK_SECONDS = 0.05
+local REBUILD_EARLY_REWIND_SECONDS = 0.1
 -- Time for a Sync or an attribute to reach the client in a local playtest
 local SYNC_SETTLE_SECONDS = 0.3
 -- Longer than an attribute takes to reach the client, which ignores a past swing time
@@ -663,7 +674,105 @@ local function runStaleContextAsync()
 	print(`[StrikeFixture] Stale context: {passed}/{#trials} passed`)
 end
 
+--[[
+	One rebuild trial. The client clicks with the Ball beside it and holds its
+	request. Meanwhile the server strikes the Ball itself, which the client
+	sees as another Player's Strike, judged rewindSeconds before it is made.
+	The client's own request then arrives and must get expectedReason: Struck
+	when the injected Strike began before the click (the client replays the
+	click on it), Stale when it began after.
+]]
+local function runRebuildTrialAsync(player: Player, rewindSeconds: number, expectedReason: string): string?
+	local court, root = awaitPlacedAsync(player)
+	placeBallBeside(court, root)
+	task.wait(SYNC_SETTLE_SECONDS)
+
+	table.clear(decisions)
+	local clickAt = workspace:GetServerTimeNow() + SCHEDULE_LEAD_SECONDS
+	player:SetAttribute(HOLD_ATTRIBUTE, REBUILD_HOLD_SECONDS)
+	player:SetAttribute(SWING_AT_ATTRIBUTE, clickAt)
+	waitUntil(clickAt + REBUILD_INJECT_AFTER_CLICK_SECONDS)
+
+	local ball = court:GetBallSnapshot().Position
+	local playerPosition = court:ToCourtPosition(root.Position)
+	local injected = court:TryStrike(player, ball, ball - playerPosition, rewindSeconds)
+	if injected ~= "Struck" then
+		player:SetAttribute(HOLD_ATTRIBUTE, nil)
+		return `the injected Strike returned {injected}, expected Struck`
+	end
+
+	local decision = awaitDecisionAsync(REBUILD_HOLD_SECONDS + 2)
+	player:SetAttribute(HOLD_ATTRIBUTE, nil)
+	if decision == nil then
+		return "the held request never arrived"
+	elseif decision.Reason ~= expectedReason then
+		return `the request returned {decision.Reason}, expected {expectedReason}`
+	end
+	return nil
+end
+
+--[[
+	The acceptance test for rebuilding pending Strikes, in a one-player Solo
+	Practice, with network emulation on for the real check. Prints PASS or FAIL
+	per trial for the server's side. The clients' rebuild and message lines
+	(StrikeTrace is turned on) show the rest: the first trial's rebuild line
+	logs predicted=true and its Strike answer a small error; the second logs
+	reason=BeforeCourse.
+]]
+local function runRebuildAsync()
+	local players = Players:GetPlayers()
+	if #players ~= 1 or not PracticeService.isPracticing(players[1]) then
+		error("Run the rebuild test in a one-player Solo Practice playtest")
+	end
+	local player = players[1]
+	workspace:SetAttribute("StrikeTrace", true)
+	table.clear(decisions)
+	local decidedConnection = StrikeService.StrikeDecided:Connect(function(decided, _requestId, reason)
+		if decided == player then
+			recordDecision(reason)
+		end
+	end)
+
+	local trials: { { Name: string, Rewind: number, Expected: string } } = {
+		{ Name = "ClickAfterStrike", Rewind = REBUILD_EARLY_REWIND_SECONDS, Expected = "Struck" },
+		{ Name = "ClickBeforeStrike", Rewind = 0, Expected = "Stale" },
+	}
+	local passed = 0
+	for _, trial in trials do
+		local ok, failure = pcall(runRebuildTrialAsync, player, trial.Rewind, trial.Expected)
+		player:SetAttribute(HOLD_ATTRIBUTE, nil)
+		if ok and failure == nil then
+			passed += 1
+			print(`[StrikeFixture] PASS {trial.Name}`)
+		else
+			warn(`[StrikeFixture] FAIL {trial.Name}: {failure}`)
+		end
+		task.wait(WallDefenseConfig.Strike.CooldownSeconds + 0.1)
+	end
+	decidedConnection:Disconnect()
+	print(`[StrikeFixture] Rebuild: {passed}/{#trials} passed on the server. Check the client's rebuild lines.`)
+end
+
 function Module.start()
+	local isRebuildRunning = false
+	workspace:GetAttributeChangedSignal(REBUILD_REQUEST_ATTRIBUTE):Connect(function()
+		if workspace:GetAttribute(REBUILD_REQUEST_ATTRIBUTE) ~= true then
+			return
+		end
+		workspace:SetAttribute(REBUILD_REQUEST_ATTRIBUTE, nil)
+		if isRebuildRunning then
+			warn("[StrikeFixture] The rebuild test is already running.")
+			return
+		end
+		isRebuildRunning = true
+		task.spawn(function()
+			local ok, message = pcall(runRebuildAsync)
+			isRebuildRunning = false
+			if not ok then
+				warn(`[StrikeFixture] {message}`)
+			end
+		end)
+	end)
 	local isStaleContextRunning = false
 	workspace:GetAttributeChangedSignal(STALE_CONTEXT_REQUEST_ATTRIBUTE):Connect(function()
 		if workspace:GetAttribute(STALE_CONTEXT_REQUEST_ATTRIBUTE) ~= true then

@@ -244,8 +244,8 @@ local Module: WallDefenseConfig = {
 		ClaimWalkSeconds = 0.25,
 		ClaimCheckSeconds = 0.5,
 		ClaimMatchStuds = 2,
-		ServerToleranceStuds = 1.5,
-		ClientToleranceStuds = 1,
+		ServerToleranceStuds = 4,
+		ClientToleranceStuds = 2,
 		ServerCooldownSlackSeconds = 0.1,
 	},
 	Dash = {

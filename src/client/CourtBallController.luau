@@ -40,6 +40,24 @@ local CourtFeedback = require(script.Parent.CourtFeedback)
 local CourtInputController = require(script.Parent.CourtInputController)
 local StrikeRangeIndicator = require(script.Parent.StrikeRangeIndicator)
 
+-- A sent swing, kept so it can be played again on a course that replaced the
+-- one it was predicted on
+type PendingStrike = {
+	Predicted: boolean,
+	ExpiresAt: number,
+	ClickTime: number,
+	Aim: Vector3,
+	-- Nil without a living character
+	PlayerPosition: Vector2?,
+}
+
+type Redirect = {
+	State: BallSimulation.State,
+	StartedAt: number,
+	-- When it has had its intercept and hands over; nil on the first leg
+	JoinAt: number?,
+}
+
 type View = {
 	Trove: Trove.Trove,
 	CourtId: number,
@@ -64,14 +82,19 @@ type View = {
 	-- A correction being blended in: where the ball was drawn minus where the
 	-- new course puts it, shrinking to zero
 	Offset: Vector2,
+	-- After another Player's strike: a ball sent the new way from where this
+	-- client drew it, drawn in place of State plus Offset while it is pulled
+	-- onto State (see updateRedirect)
+	Redirect: Redirect?,
 	-- Sent inputs, including swings that left the Ball on its course.
-	Pending: { [number]: { Predicted: boolean, ExpiresAt: number }? },
+	Pending: { [number]: PendingStrike? },
 	ActivePredictionId: number?,
 	-- The server course the active prediction replaced
 	PredictedFromCourseId: number?,
 	LastAnswerId: { [number]: number? },
 	RetrySyncAt: number?,
 	Ball: Part,
+	Trail: Trail,
 	Range: StrikeRangeIndicator.StrikeRangeIndicator,
 	-- Nil when the Court's model had not replicated, so Lives and hit flashes
 	-- are missing but the ball is not
@@ -114,6 +137,24 @@ local LARGE_OFFSET_STUDS = 4
 local LARGE_OFFSET_TIME_CONSTANT_SECONDS = 0.15
 -- A correction this large is a real disagreement, shown as it is instead of slid
 local MAX_BLENDED_OFFSET_STUDS = 8
+-- How the drawn ball joins the server's course after another Player's strike.
+-- It first flies straight the way the strike sent it, only faster or slower
+-- along that line to make up the time gap, so its path is never bent. A
+-- sideways gap is closed by one change of heading, at the ball's first bounce
+-- or after the first leg, aimed at where the server's ball will be one
+-- intercept later. A ricochet already is a change of heading, so it hides it.
+local REDIRECT_FIRST_LEG_SECONDS = 0.35
+local REDIRECT_INTERCEPT_SECONDS = 0.4
+-- Time to close a gap along the line of flight, so speed follows the gap
+local REDIRECT_CATCH_UP_SECONDS = 0.4
+-- Of the server ball's speed. Outside these the ball stops reading as the same ball.
+local REDIRECT_MIN_SPEED_SHARE = 0.6
+local REDIRECT_MAX_SPEED_SHARE = 2
+-- After this the remaining gap is blended like any other correction
+local REDIRECT_MAX_SECONDS = 1.5
+-- A strike that sends the ball back the way it came leaves a gap of about both
+-- speeds times the delay; one larger than this is slid as before
+local REDIRECT_MAX_GAP_STUDS = 40
 -- Closer than this the arrow's direction is meaningless
 local MIN_ARROW_DISTANCE_STUDS = 0.5
 -- How long StrikeTrace watches the drawn ball settle after a Strike or Correct
@@ -123,6 +164,13 @@ local TRACE_SETTLE_SECONDS = 0.5
 local PREDICTION_TIMEOUT_SECONDS = 1
 -- Longer than the server's cooldown between a client's Sync requests
 local MODEL_RETRY_SECONDS = 0.6
+
+-- Long enough to read the path the ball just took, short enough not to clutter
+local TRAIL_LIFETIME_SECONDS = 0.4
+local TRAIL_START_TRANSPARENCY = 0.15
+-- Cleared, not drawn, when the drawn ball moves farther than this in one frame
+-- (a launch, or a correction shown as it is), or it would streak across the Court
+local TRAIL_BREAK_STUDS = 8
 
 local Module = {}
 
@@ -159,6 +207,30 @@ local function createBallPart(): Part
 	return part
 end
 
+-- Fades behind the ball so a change of direction, such as an opponent's strike,
+-- shows as a bend in the path as soon as the ball is drawn turning
+local function createTrail(ball: Part): Trail
+	local height = WallDefenseConfig.Ball.Radius * 0.8
+	local top = Instance.new("Attachment")
+	top.Position = Vector3.new(0, height, 0)
+	top.Parent = ball
+	local bottom = Instance.new("Attachment")
+	bottom.Position = Vector3.new(0, -height, 0)
+	bottom.Parent = ball
+
+	local trail = Instance.new("Trail")
+	trail.Attachment0 = top
+	trail.Attachment1 = bottom
+	trail.FaceCamera = true
+	trail.Lifetime = TRAIL_LIFETIME_SECONDS
+	trail.LightEmission = 1
+	trail.Color = ColorSequence.new(BALL_COLOR)
+	trail.Transparency = NumberSequence.new(TRAIL_START_TRANSPARENCY, 1)
+	trail.WidthScale = NumberSequence.new(1, 0)
+	trail.Parent = ball
+	return trail
+end
+
 -- Whether the side has a Panel that is not a plain reflecting wall: an owned
 -- Wall, or a gap a ball can run through
 local function canPassBehind(segment: BallSimulation.Segment): boolean
@@ -173,9 +245,14 @@ end
 -- Where the ball is drawn, kept inside the walls so a correction never shows it through
 -- one. Behind a Wall it may run as far as it can go (its whole body behind the wall), since a
 -- ball through a broken Panel really goes there, and only that wall holds it.
+local function getDrawnBase(view: View): Vector2
+	local redirect = view.Redirect
+	return if redirect then redirect.State.Position else view.State.Position + view.Offset
+end
+
 local function getDrawnPosition(view: View): Vector2
 	local radius = WallDefenseConfig.Ball.Radius
-	local position = view.State.Position + view.Offset
+	local position = getDrawnBase(view)
 	for _, segment in view.Polygon do
 		local height = (position - segment.Start):Dot(segment.Normal)
 		if height < 0 and canPassBehind(segment) then
@@ -234,15 +311,23 @@ local function setCourse(
 	maxBlendedStuds: number,
 	stamp: StrikeTrace.StateStamp?
 )
-	local drawn = view.State.Position + view.Offset
+	local drawn = getDrawnBase(view)
 
 	view.State = { Position = position, Velocity = velocity }
 	view.CursorTime = stateTime
 	view.LastTargetTime = stateTime
 	advanceTo(view, targetTime)
 
+	-- A redirected ball keeps flying and joins the new course on its own
+	if not isBlended then
+		view.Redirect = nil
+	end
 	local offset = drawn - view.State.Position
-	view.Offset = if isBlended and offset.Magnitude <= maxBlendedStuds then offset else Vector2.zero
+	view.Offset = if isBlended
+			and view.Redirect == nil
+			and offset.Magnitude <= maxBlendedStuds
+		then offset
+		else Vector2.zero
 
 	local trace = view.Trace
 	trace.Stamp = stamp
@@ -307,6 +392,15 @@ local function equalTimeError(view: View, event: CourtBallMessage.Event): (numbe
 	return (client.Position - server.Position).Magnitude, target, nil
 end
 
+-- Sends the state along the Player's aim as the server's strike would
+local function redirectState(view: View, state: BallSimulation.State, aim: Vector3): boolean
+	local courtAim = view.Frame:VectorToObjectSpace(aim)
+	-- The same resolution, speed and limit as the server's strike
+	local direction = StrikeAim.resolve(Vector2.new(courtAim.X, courtAim.Z), view.Aim)
+	local strikeSpeed = BallSimulation.strikeSpeed(WallDefenseConfig.Ball)
+	return direction ~= nil and BallSimulation.redirect(state, direction, strikeSpeed, WallDefenseConfig.Ball.MaxSpeed)
+end
+
 --[[
 	Moves the ball as the server will when it accepts this strike. Returns why
 	it did or did not, which only StrikeTrace reads.
@@ -331,15 +425,13 @@ local function predictStrike(view: View, aim: Vector3, clickTime: number): strin
 		return "OutOfRange"
 	end
 
-	local courtAim = view.Frame:VectorToObjectSpace(aim)
-	-- The same resolution, speed and limit as the server's strike
-	local direction = StrikeAim.resolve(Vector2.new(courtAim.X, courtAim.Z), view.Aim)
-	local strikeSpeed = BallSimulation.strikeSpeed(WallDefenseConfig.Ball)
-	if
-		direction == nil
-		or not BallSimulation.redirect(view.State, direction, strikeSpeed, WallDefenseConfig.Ball.MaxSpeed)
-	then
+	if not redirectState(view, view.State, aim) then
 		return "InvalidAim"
+	end
+	-- The Player hit the ball they saw, so that one turns
+	local redirect = view.Redirect
+	if redirect ~= nil then
+		redirect.State.Velocity = view.State.Velocity
 	end
 	view.PulseUntil = os.clock() + PULSE_SECONDS
 	CameraShake.add(WallDefenseConfig.Feedback.CameraShake.BallHit)
@@ -427,6 +519,85 @@ local function traceStrike(view: View, aim: Vector3, clickTime: number, requestI
 	return reason
 end
 
+--[[
+	Plays this Player's unanswered swings again, oldest first, on a course the
+	server has just announced, so the ball keeps the hits it was predicted to
+	have. A swing clicked before the course began cannot be placed on it (the
+	server refuses it as Stale), and one that no longer reaches the ball or
+	finds it stopped stays unpredicted. Returns the ball where the last swing
+	left it with its server time, the last swing that redirects it, and
+	whether a swing newly predicted.
+]]
+local function replayPending(
+	view: View,
+	position: Vector2,
+	velocity: Vector2,
+	stateTime: number,
+	courseId: number
+): (Vector2, Vector2, number, number?, boolean)
+	local state = { Position = position, Velocity = velocity }
+	local time = stateTime
+	local ids = {}
+	for id in view.Pending do
+		table.insert(ids, id)
+	end
+	table.sort(ids)
+
+	local reach = WallDefenseConfig.Strike.Radius + WallDefenseConfig.Strike.ClientToleranceStuds
+	local lastPredicted: number? = nil
+	local isNewlyPredicted = false
+	for _, id in ids do
+		local entry = view.Pending[id]
+		if entry == nil then
+			continue
+		end
+
+		local reason = "Predicted"
+		if entry.ClickTime < time then
+			reason = "BeforeCourse"
+		else
+			if state.Velocity ~= Vector2.zero then
+				BallSimulation.step(state, entry.ClickTime - time, view.Polygon, WallDefenseConfig.Ball)
+			end
+			time = entry.ClickTime
+			local playerPosition = entry.PlayerPosition
+			if state.Velocity == Vector2.zero then
+				reason = "Stopped"
+			elseif playerPosition == nil then
+				reason = "NoRoot"
+			elseif (state.Position - playerPosition).Magnitude > reach then
+				reason = "OutOfRange"
+			elseif not redirectState(view, state, entry.Aim) then
+				reason = "InvalidAim"
+			end
+		end
+
+		local isPredicted = reason == "Predicted"
+		if isPredicted then
+			lastPredicted = id
+			isNewlyPredicted = isNewlyPredicted or not entry.Predicted
+		end
+		entry.Predicted = isPredicted
+		if StrikeTrace.isEnabled() then
+			StrikeTrace.log(
+				"C",
+				"rebuild",
+				"viewer",
+				player.UserId,
+				"request",
+				id,
+				"predicted",
+				isPredicted,
+				"reason",
+				reason,
+				"course",
+				courseId
+			)
+		end
+	end
+	return state.Position, state.Velocity, time, lastPredicted, isNewlyPredicted
+end
+
 local function updatePending(view: View)
 	local now = os.clock()
 	for id, entry in view.Pending do
@@ -445,11 +616,89 @@ local function updatePending(view: View)
 	end
 end
 
+-- Hands the redirected ball's remaining gap to the ordinary blend
+local function dropRedirect(view: View)
+	local redirect = view.Redirect
+	if redirect ~= nil then
+		view.Offset = redirect.State.Position - view.State.Position
+		view.Redirect = nil
+	end
+end
+
+-- Aims the redirected ball straight at where the server's ball will be one
+-- intercept from now. False if the course ends before then.
+local function aimRedirect(view: View, redirect: Redirect): boolean
+	local ahead = { Position = view.State.Position, Velocity = view.State.Velocity }
+	BallSimulation.step(ahead, REDIRECT_INTERCEPT_SECONDS, view.Polygon, WallDefenseConfig.Ball)
+	local toward = ahead.Position - redirect.State.Position
+	if ahead.Velocity == Vector2.zero or toward.Magnitude < 0.01 then
+		return false
+	end
+
+	local speed = view.State.Velocity.Magnitude
+	local aimedSpeed = math.clamp(
+		toward.Magnitude / REDIRECT_INTERCEPT_SECONDS,
+		REDIRECT_MIN_SPEED_SHARE * speed,
+		REDIRECT_MAX_SPEED_SHARE * speed
+	)
+	redirect.State.Velocity = toward.Unit * aimedSpeed
+	redirect.JoinAt = os.clock() + REDIRECT_INTERCEPT_SECONDS
+	return true
+end
+
+--[[
+	Moves the redirected ball by its own simulation, so it bounces where it
+	is drawn, steering it onto the server's course as described at the
+	constants. Ends, handing any remaining gap to the ordinary blend, once it
+	has had an intercept to join that course, or when it can no longer follow
+	it: stopped, gone through a Goal Area the course did not take, or out of
+	time.
+]]
+local function updateRedirect(view: View, deltaSeconds: number)
+	local redirect = view.Redirect
+	if redirect == nil then
+		return
+	end
+	local state = redirect.State
+	local now = os.clock()
+	local isBounced = false
+	for _, event in BallSimulation.step(state, deltaSeconds, view.Polygon, WallDefenseConfig.Ball) do
+		isBounced = isBounced or event.Kind ~= "Miss"
+	end
+	local speed = view.State.Velocity.Magnitude
+	if speed == 0 or state.Velocity == Vector2.zero or now - redirect.StartedAt > REDIRECT_MAX_SECONDS then
+		dropRedirect(view)
+		return
+	end
+
+	local joinAt = redirect.JoinAt
+	if isBounced or (joinAt == nil and now - redirect.StartedAt >= REDIRECT_FIRST_LEG_SECONDS) then
+		if not aimRedirect(view, redirect) then
+			dropRedirect(view)
+		end
+	elseif joinAt ~= nil then
+		if now >= joinAt then
+			dropRedirect(view)
+		end
+	else
+		-- Same heading, only quicker or slower by how far the server's ball is ahead
+		local heading = state.Velocity.Unit
+		local along = (view.State.Position - state.Position):Dot(heading)
+		local share = math.clamp(
+			1 + along / (speed * REDIRECT_CATCH_UP_SECONDS),
+			REDIRECT_MIN_SPEED_SHARE,
+			REDIRECT_MAX_SPEED_SHARE
+		)
+		state.Velocity = heading * speed * share
+	end
+end
+
 local function renderStep(view: View, deltaSeconds: number)
 	updatePending(view)
 	local radius = WallDefenseConfig.Ball.Radius
 	local rawBefore = view.State.Position
 	advanceTo(view, workspace:GetServerTimeNow())
+	updateRedirect(view, deltaSeconds)
 
 	local timeConstant = if view.Offset.Magnitude > LARGE_OFFSET_STUDS
 		then LARGE_OFFSET_TIME_CONSTANT_SECONDS
@@ -461,6 +710,9 @@ local function renderStep(view: View, deltaSeconds: number)
 
 	local position = getDrawnPosition(view)
 	local trace = view.Trace
+	if (position - trace.LastDrawn).Magnitude > TRAIL_BREAK_STUDS then
+		view.Trail:Clear()
+	end
 	trace.LastRenderDelta = deltaSeconds
 	if trace.SettleKind ~= nil then
 		local drawnMove = (position - trace.LastDrawn).Magnitude
@@ -502,6 +754,7 @@ local function renderStep(view: View, deltaSeconds: number)
 	ball.Size = Vector3.one * radius * 2 * (1 + PULSE_GROWTH * pulse)
 	ball.Color = if isMissed then MISSED_COLOR else BALL_COLOR
 	ball.Transparency = if isMissed then MISSED_TRANSPARENCY else 0
+	view.Trail.Enabled = not isMissed
 
 	local playerPosition, playerCourtPosition = getPlayerCourtPosition(view)
 	if playerPosition == nil or playerCourtPosition == nil then
@@ -569,6 +822,7 @@ local function createView(sync: CourtBallMessage.Sync)
 	folder.Name = "CourtVisuals"
 
 	local ball = createBallPart()
+	local trail = createTrail(ball)
 	ball.Parent = folder
 	local view: View = {
 		Trove = trove,
@@ -588,6 +842,7 @@ local function createView(sync: CourtBallMessage.Sync)
 		Pending = {},
 		LastAnswerId = {},
 		Ball = ball,
+		Trail = trail,
 		Range = StrikeRangeIndicator.new(folder, WallDefenseConfig.Strike.Radius),
 		Feedback = if sync.Model then trove:Add(CourtFeedback.new(folder, sync.Model, sync)) else nil,
 		PulseUntil = 0,
@@ -858,7 +1113,21 @@ local function onCourtBallMessage(message: CourtBallMessage.Message)
 		rawError, comparisonClock, comparisonSkip = equalTimeError(view, event)
 	end
 	local cursorBefore = getCursorClock(view)
-	setCourse(view, event.Position, event.Velocity, stateTime, received, isBlended, maxBlendedStuds, event.TraceStamp)
+	-- Swings still unanswered are played again on the new course
+	local position, velocity, courseTime = event.Position, event.Velocity, stateTime
+	local replayedId: number?, isNewlyPredicted = nil, false
+	if isStrikeAnswer and next(view.Pending) ~= nil then
+		position, velocity, courseTime, replayedId, isNewlyPredicted =
+			replayPending(view, position, velocity, courseTime, event.CourseId)
+	end
+	-- The stamp describes the server's state, which a replayed one no longer is
+	local courseStamp = if courseTime == stateTime then event.TraceStamp else nil
+	-- A refusal puts the ball back, which is slid, never flown
+	if event.Kind == "Correct" then
+		dropRedirect(view)
+	end
+	local drawnAtReceipt = getDrawnPosition(view)
+	setCourse(view, position, velocity, courseTime, received, isBlended, maxBlendedStuds, courseStamp)
 	setServerCourse(view, event.CourseId)
 	-- After an unpredicted input, a ricochet can still provide the actual
 	-- client baseline for measuring the difference when the answer arrives.
@@ -867,7 +1136,25 @@ local function onCourtBallMessage(message: CourtBallMessage.Message)
 		view.Trace.Comparison = nil
 	end
 
-	view.ActivePredictionId = nil
+	view.ActivePredictionId = replayedId
+	if replayedId ~= nil then
+		view.PredictedFromCourseId = event.CourseId
+	end
+	-- Another Player's strike turns the ball where this client drew it, at
+	-- once, instead of sliding it onto a course that began a latency ago
+	if
+		event.Kind == "Strike"
+		and not predictedHere
+		and replayedId == nil
+		and view.State.Velocity ~= Vector2.zero
+		and (view.State.Position - drawnAtReceipt).Magnitude <= REDIRECT_MAX_GAP_STUDS
+	then
+		view.Redirect = {
+			State = { Position = drawnAtReceipt, Velocity = velocity },
+			StartedAt = os.clock(),
+		}
+		view.Offset = Vector2.zero
+	end
 	if event.Kind == "Strike" then
 		if not predictedHere then
 			-- Another Player's strike, or one this client judged out of range
@@ -886,6 +1173,10 @@ local function onCourtBallMessage(message: CourtBallMessage.Message)
 		CameraShake.add(WallDefenseConfig.Feedback.CameraShake.Goal)
 	elseif event.Kind == "Correct" then
 		view.PulseUntil = 0
+	end
+	if isNewlyPredicted then
+		view.PulseUntil = os.clock() + PULSE_SECONDS
+		CameraShake.add(WallDefenseConfig.Feedback.CameraShake.BallHit)
 	end
 
 	if isTraced then
@@ -944,7 +1235,7 @@ local function onCourtBallMessage(message: CourtBallMessage.Message)
 			"comparisonSkip",
 			comparisonSkip,
 			"blended",
-			view.Offset ~= Vector2.zero,
+			view.Offset ~= Vector2.zero or view.Redirect ~= nil,
 			"pending",
 			pendingPredictionCount(view),
 			"reason",
@@ -993,7 +1284,14 @@ local function onStrikeSent(aim: Vector3, clickTime: number, requestId: number)
 		then traceStrike(view, aim, clickTime, requestId)
 		else predictStrike(view, aim, clickTime)
 	local predicted = reason == "Predicted"
-	view.Pending[requestId] = { Predicted = predicted, ExpiresAt = os.clock() + PREDICTION_TIMEOUT_SECONDS }
+	local playerPosition = getPlayerCourtPosition(view)
+	view.Pending[requestId] = {
+		Predicted = predicted,
+		ExpiresAt = os.clock() + PREDICTION_TIMEOUT_SECONDS,
+		ClickTime = clickTime,
+		Aim = aim,
+		PlayerPosition = playerPosition,
+	}
 	if predicted then
 		view.ActivePredictionId = requestId
 		view.PredictedFromCourseId = view.CourseId
