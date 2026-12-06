@@ -37,6 +37,7 @@ export type WallDefenseConfig = {
 		-- A strike sends the ball at Speed times this (never above MaxSpeed), however
 		-- fast it came in, so strikes do not compound
 		StrikeSpeedMultiplier: number,
+		PowerStrikeSpeedMultiplier: number,
 		-- Hard limit on the ball's speed, applied to every strike (and so to any
 		-- future mechanic that redirects the ball)
 		MaxSpeed: number,
@@ -96,6 +97,10 @@ export type WallDefenseConfig = {
 		-- Taken off the cooldown the server enforces, so network jitter cannot
 		-- refuse a swing the client was allowed to send
 		ServerCooldownSlackSeconds: number,
+	},
+	PowerBurst: {
+		HoldSeconds: number,
+		EnergyCost: number,
 	},
 	Dash: {
 		-- The whole dash, from the first push to handing back to walking
@@ -264,6 +269,7 @@ local Module: WallDefenseConfig = {
 		LaunchSpeed = 20,
 		LaunchTelegraphSeconds = 1.5,
 		StrikeSpeedMultiplier = 1.5,
+		PowerStrikeSpeedMultiplier = 2.25,
 		MaxSpeed = 90,
 		BounceSpeedLoss = 0,
 		RelaunchDelaySeconds = 1,
@@ -282,6 +288,10 @@ local Module: WallDefenseConfig = {
 		ServerToleranceStuds = 4,
 		ClientToleranceStuds = 2,
 		ServerCooldownSlackSeconds = 0.1,
+	},
+	PowerBurst = {
+		HoldSeconds = 1,
+		EnergyCost = 100,
 	},
 	Dash = {
 		DurationSeconds = 0.3,
@@ -474,6 +484,10 @@ end
 if Module.Ball.StrikeSpeedMultiplier == math.huge then
 	error("Wall Defense Ball StrikeSpeedMultiplier must be finite")
 end
+requirePositive(Module.Ball.PowerStrikeSpeedMultiplier, "Ball PowerStrikeSpeedMultiplier")
+if Module.Ball.PowerStrikeSpeedMultiplier < Module.Ball.StrikeSpeedMultiplier then
+	error("Wall Defense Ball PowerStrikeSpeedMultiplier must not be below StrikeSpeedMultiplier")
+end
 do
 	local tiers = Module.SpeedTiers
 	requirePositive(tiers.SecondsPerTier, "SpeedTiers SecondsPerTier")
@@ -495,6 +509,8 @@ if Module.Ball.LaunchSpread ~= Module.Ball.LaunchSpread or Module.Ball.LaunchSpr
 	error(`Wall Defense Ball LaunchSpread must be 0 or more, got {Module.Ball.LaunchSpread}`)
 end
 requirePositive(Module.Strike.Radius, "Strike Radius")
+requirePositive(Module.PowerBurst.HoldSeconds, "PowerBurst HoldSeconds")
+requirePositive(Module.PowerBurst.EnergyCost, "PowerBurst EnergyCost")
 requirePositive(Module.Strike.CooldownSeconds, "Strike CooldownSeconds")
 requirePositive(Module.Strike.MaxRewindSeconds, "Strike MaxRewindSeconds")
 requirePositive(Module.Strike.GoalSaveSeconds, "Strike GoalSaveSeconds")

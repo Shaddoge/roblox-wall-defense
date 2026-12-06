@@ -66,7 +66,7 @@ The five Cosmetic Slots stay. Bats map to Equipment Skin and balls to Projectile
 
 A Normal Strike always sends the Energy Ball at 1.5 times the current base speed (60 studs/s at the start of a Round, from a 40 studs/s launch), whatever speed it arrived at, so rallies never snowball by themselves. Longer Rounds speed up in Speed Tiers instead (see [gameplay-rules.md](gameplay-rules.md#rules-and-acceptance-tests-for-04-arenas-and-match-progression)).
 
-Idea for the parry milestone (0.5), not built: a Power Strike at 2.25 times the base speed (90 studs/s at the start), earned through a Power Burst. The Power Burst is a tentative ability inspired by Omega Strikers' Core Flip: with a full Energy meter a Player briefly stops the Ball, aims, and fires it. The empowered Ball hits harder in tempo only, not in Wall damage, and opponents can still return it. Details are open; see [gameplay-rules.md](gameplay-rules.md#future-power-strike-and-power-burst-2026-12-06-for-05-the-parry-milestone).
+Experimental for milestone 0.5 (speed math and Studio capture/release built; Energy earning and live controls still pending): a Power Strike at 2.25 times the base speed (90 studs/s at the start), earned through a Power Burst. The Power Burst is a tentative ability inspired by Omega Strikers' Core Flip: with a full Energy meter a Player briefly stops the Ball, aims, and fires it. The empowered Ball hits harder in tempo only, not in Wall damage, and opponents can still return it. Details are open; see [gameplay-rules.md](gameplay-rules.md#future-power-strike-and-power-burst-2026-12-06-for-05-the-parry-milestone).
 
 ## Inherited platform
 

@@ -46,6 +46,7 @@ export type Rules = {
 	Speed: number,
 	-- A strike sends the ball at Speed times this, up to MaxSpeed
 	StrikeSpeedMultiplier: number,
+	PowerStrikeSpeedMultiplier: number,
 	-- Hard limit on any strike
 	MaxSpeed: number,
 	-- Speed lost at each bounce while above Speed; 0 keeps the speed
@@ -211,6 +212,10 @@ end
 ]]
 function Module.strikeSpeed(rules: Rules, baseSpeed: number?): number
 	return math.min((baseSpeed or rules.Speed) * rules.StrikeSpeedMultiplier, rules.MaxSpeed)
+end
+
+function Module.powerStrikeSpeed(rules: Rules, baseSpeed: number?): number
+	return math.min((baseSpeed or rules.Speed) * rules.PowerStrikeSpeedMultiplier, rules.MaxSpeed)
 end
 
 --[[

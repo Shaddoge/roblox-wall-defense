@@ -9,6 +9,7 @@ export type BallRules = {
 	Speed: number,
 	LaunchSpeed: number,
 	StrikeSpeedMultiplier: number,
+	PowerStrikeSpeedMultiplier: number,
 	MaxSpeed: number,
 }
 
@@ -24,6 +25,7 @@ export type Speeds = {
 	-- The most a Strike may give the Ball
 	Max: number,
 	Strike: number,
+	PowerStrike: number,
 	Launch: number,
 }
 
@@ -48,6 +50,7 @@ function Module.speeds(rules: BallRules, tiers: SpeedTiers, tier: number): Speed
 		Base = base,
 		Max = max,
 		Strike = math.min(base * rules.StrikeSpeedMultiplier, max),
+		PowerStrike = math.min(base * rules.PowerStrikeSpeedMultiplier, max),
 		Launch = math.min(rules.LaunchSpeed * multiplier, base),
 	}
 end

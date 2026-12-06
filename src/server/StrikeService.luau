@@ -31,6 +31,7 @@
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
 local Signal = require(ReplicatedStorage.Packages.signal)
 
@@ -50,6 +51,7 @@ local SessionService = require(script.Parent.SessionService)
 type Session = Session.Session
 
 local RequestStrike = ReplicatedStorage.Shared.Remotes.RequestStrike :: RemoteEvent
+local RequestPowerBurst = ReplicatedStorage.Shared.Remotes.RequestPowerBurst :: RemoteEvent
 
 local Module = {
 	-- Every admitted request's Player, RequestId and result reason, for Studio fixtures
@@ -62,6 +64,7 @@ type RequestContext = {
 	Generation: unknown,
 	Character: unknown,
 	CourseId: unknown,
+	CaptureId: unknown,
 }
 
 -- What a strike decision used, filled in only while StrikeTrace is enabled
@@ -132,12 +135,16 @@ local function judgeStrike(
 	context: RequestContext,
 	court: Court.Court?,
 	origin: CourtBallMessage.Origin,
-	record: Record?
+	record: Record?,
+	action: string?
 ): string
 	if typeof(aim) ~= "Vector3" or typeof(clickTime) ~= "number" or typeof(position) ~= "Vector3" then
 		return "Malformed"
 	end
 	if not isInteger(context.CourtId) or not isInteger(context.Generation) or not isInteger(context.CourseId) then
+		return "Malformed"
+	end
+	if context.CaptureId ~= nil and not isInteger(context.CaptureId) then
 		return "Malformed"
 	end
 	local aimDirection = aim :: Vector3
@@ -168,14 +175,18 @@ local function judgeStrike(
 	-- cost nothing to keep. A swing that misses still uses the cooldown.
 	-- Shorter than the client's, which starts counting when it sends, not when
 	-- the request arrives: network jitter would otherwise refuse a legal swing
-	local cooldown = cooldowns[player]
-		or Cooldown.new(WallDefenseConfig.Strike.CooldownSeconds - WallDefenseConfig.Strike.ServerCooldownSlackSeconds)
-	cooldowns[player] = cooldown
-	if record ~= nil then
-		record.CooldownRemaining = cooldown:GetRemaining()
-	end
-	if not cooldown:TryUse() then
-		return "Cooldown"
+	if action ~= "Capture" then
+		local cooldown = cooldowns[player]
+			or Cooldown.new(
+				WallDefenseConfig.Strike.CooldownSeconds - WallDefenseConfig.Strike.ServerCooldownSlackSeconds
+			)
+		cooldowns[player] = cooldown
+		if record ~= nil then
+			record.CooldownRemaining = cooldown:GetRemaining()
+		end
+		if not cooldown:TryUse() then
+			return "Cooldown"
+		end
 	end
 
 	-- How long ago the Player pressed the button. A time in the future gives a
@@ -204,16 +215,36 @@ local function judgeStrike(
 	if record ~= nil then
 		record.StrikerPosition = strikerPosition
 	end
-	local result = court:TryStrike(
-		player,
-		strikerPosition,
-		court:ToCourtDirection(aimDirection),
-		rewindSeconds,
-		if record then record.Court else nil,
-		origin,
-		clickedAt
-	)
-	if result == "Struck" and not isDistrusted then
+	local result: string
+	if action == "Capture" then
+		result = court:TryCapture(player, strikerPosition, context.CourseId :: number, function()
+			-- Until Energy earning is built, only the server's Studio fixture grants it.
+			if not RunService:IsStudio() then
+				return false
+			end
+			local energy = player:GetAttribute("PowerBurstFixtureEnergy")
+			local cost = WallDefenseConfig.PowerBurst.EnergyCost
+			if typeof(energy) ~= "number" or energy ~= energy or energy == math.huge or energy < cost then
+				return false
+			end
+			player:SetAttribute("PowerBurstFixtureEnergy", energy - cost)
+			return true
+		end, function()
+			return CourtActionGuard.getCourt(player) == court
+		end, origin)
+	else
+		result = court:TryStrike(
+			player,
+			strikerPosition,
+			court:ToCourtDirection(aimDirection),
+			rewindSeconds,
+			if record then record.Court else nil,
+			origin,
+			clickedAt,
+			context.CaptureId :: number?
+		)
+	end
+	if (result == "Struck" or result == "Captured") and not isDistrusted then
 		local status = MovementGuard.expectClaim(player, claim, origin.RequestId)
 		if record ~= nil then
 			record.ClaimCheck = status
@@ -237,7 +268,9 @@ local function onStrikeRequested(
 	courtId: unknown,
 	generation: unknown,
 	character: unknown,
-	courseId: unknown
+	courseId: unknown,
+	captureId: unknown,
+	action: string?
 )
 	local origin = admit(player, request)
 	if origin == nil then
@@ -246,8 +279,14 @@ local function onStrikeRequested(
 	local receivedAt = workspace:GetServerTimeNow()
 	local record: Record? = if StrikeTrace.isEnabled() then { ReceivedAt = receivedAt, Court = {} } else nil
 	local activeCourt = CourtActionGuard.getCourt(player)
-	local context = { CourtId = courtId, Generation = generation, Character = character, CourseId = courseId }
-	local reason = judgeStrike(player, aim, clickTime, position, context, activeCourt, origin, record)
+	local context = {
+		CourtId = courtId,
+		Generation = generation,
+		Character = character,
+		CourseId = courseId,
+		CaptureId = captureId,
+	}
+	local reason = judgeStrike(player, aim, clickTime, position, context, activeCourt, origin, record, action)
 	local delivery = CourtBallService.resolve(player, origin, reason, activeCourt)
 	Module.StrikeDecided:Fire(player, origin.RequestId, reason)
 	if record == nil then
@@ -282,7 +321,7 @@ local function onStrikeRequested(
 		"decided",
 		decidedAt,
 		"result",
-		if reason == "Struck" then "Accepted" else "Rejected",
+		if reason == "Struck" or reason == "Captured" then "Accepted" else "Rejected",
 		"reason",
 		reason,
 		"correct",
@@ -355,7 +394,59 @@ end
 function Module.init() end
 
 function Module.start()
-	RequestStrike.OnServerEvent:Connect(onStrikeRequested)
+	RequestStrike.OnServerEvent:Connect(
+		function(
+			player: Player,
+			aim: unknown,
+			clickTime: unknown,
+			position: unknown,
+			request: unknown,
+			courtId: unknown,
+			generation: unknown,
+			character: unknown,
+			courseId: unknown,
+			captureId: unknown
+		)
+			onStrikeRequested(
+				player,
+				aim,
+				clickTime,
+				position,
+				request,
+				courtId,
+				generation,
+				character,
+				courseId,
+				captureId
+			)
+		end
+	)
+	RequestPowerBurst.OnServerEvent:Connect(
+		function(
+			player: Player,
+			clickTime: unknown,
+			position: unknown,
+			request: unknown,
+			courtId: unknown,
+			generation: unknown,
+			character: unknown,
+			courseId: unknown
+		)
+			onStrikeRequested(
+				player,
+				Vector3.xAxis,
+				clickTime,
+				position,
+				request,
+				courtId,
+				generation,
+				character,
+				courseId,
+				nil,
+				"Capture"
+			)
+		end
+	)
 	MovementGuard.ClaimFailed:Connect(onClaimFailed)
 	PlayerService.PlayerLeaving:Connect(onPlayerLeaving)
 end

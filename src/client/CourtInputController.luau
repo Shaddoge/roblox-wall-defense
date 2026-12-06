@@ -101,7 +101,8 @@ local function sendStrike(direction: Vector3?, holdSeconds: number?)
 			context.CourtId,
 			context.Generation,
 			character,
-			context.CourseId
+			context.CourseId,
+			context.CaptureId
 		)
 	end
 	if holdSeconds then
@@ -280,6 +281,17 @@ local function setUpAsync()
 	UserInputService.InputBegan:Connect(onInputBegan)
 	UserInputService.InputEnded:Connect(onInputEnded)
 	if RunService:IsStudio() then
+		player:GetAttributeChangedSignal("PowerBurstFixtureCaptureAt"):Connect(function()
+			local captureAt = player:GetAttribute("PowerBurstFixtureCaptureAt")
+			if typeof(captureAt) ~= "number" or captureAt <= workspace:GetServerTimeNow() then
+				return
+			end
+			task.delay(captureAt - workspace:GetServerTimeNow(), function()
+				if player:GetAttribute("PowerBurstFixtureCaptureAt") == captureAt then
+					Module.requestFixturePowerBurst()
+				end
+			end)
+		end)
 		local swingAtAttribute = "StrikeFixtureSwingAt"
 		player:GetAttributeChangedSignal(swingAtAttribute):Connect(function()
 			local swingAt = player:GetAttribute(swingAtAttribute)
@@ -312,6 +324,28 @@ end
 ]]
 function Module.setStrikeContext(context: CourtBallMessage.Context?)
 	strikeContext = context
+end
+
+function Module.requestFixturePowerBurst()
+	if not RunService:IsStudio() or not isInCourt() then
+		return
+	end
+	local context = strikeContext
+	local root = getAliveCharacterParts()
+	if context == nil or root == nil then
+		return
+	end
+	lastStrikeRequestId += 1
+	local remote = ReplicatedStorage.Shared.Remotes.RequestPowerBurst :: RemoteEvent
+	remote:FireServer(
+		workspace:GetServerTimeNow(),
+		root.Position,
+		lastStrikeRequestId,
+		context.CourtId,
+		context.Generation,
+		player.Character,
+		context.CourseId
+	)
 end
 
 function Module.init() end

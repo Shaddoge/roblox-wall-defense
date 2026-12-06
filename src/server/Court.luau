@@ -102,6 +102,23 @@ export type StrikeResult =
 	| "ClockDiscontinuity"
 	| "InvalidAim"
 	| "Eliminated"
+	| "Captured"
+	| "StaleCapture"
+	| "BallHeld"
+	| "CaptureBoundary"
+	| "NoEnergy"
+	| "StaleContext"
+	| "Dead"
+
+type CaptureState = {
+	Id: number,
+	Owner: Player,
+	Character: Model,
+	StartedAt: number,
+	ExpiresAt: number,
+	IncomingVelocity: Vector2,
+	IsOwnerCurrent: () -> boolean,
+}
 
 -- A Wall hit (or Goal Area entry) that can still be canceled by a strike clicked before it
 type PendingHit = {
@@ -128,6 +145,7 @@ type Course = {
 
 -- Everything a client needs to draw the ball, copied so it cannot change the Court
 export type BallSnapshot = {
+	Capture: CourtBallMessage.Capture?,
 	StateTime: number,
 	Frame: CFrame,
 	FloorTop: number,
@@ -146,7 +164,16 @@ export type Court = typeof(setmetatable(
 		-- Position and velocity, in Court space, of each launch
 		BallLaunched: Signal.Signal<Vector2, Vector2, StrikeTrace.StateStamp?, number>,
 		-- Position and new velocity, in Court space, of each accepted strike at its own moment
-		BallStruck: Signal.Signal<Vector2, Vector2, StrikeTrace.StateStamp?, CourtBallMessage.Origin?, number>,
+		BallStruck: Signal.Signal<Vector2, Vector2, StrikeTrace.StateStamp?, CourtBallMessage.Origin?, number, number?>,
+		CaptureChanged: Signal.Signal<
+			string,
+			Vector2,
+			Vector2,
+			StrikeTrace.StateStamp?,
+			number,
+			CourtBallMessage.Capture?,
+			CourtBallMessage.Origin?
+		>,
 		BallEvent: Signal.Signal<BallSimulation.Event, StrikeTrace.StateStamp?, number>,
 		-- Where the ball came to rest because the Court was stopped (see Stop)
 		BallStopped: Signal.Signal<Vector2, StrikeTrace.StateStamp?, number>,
@@ -206,6 +233,9 @@ export type Court = typeof(setmetatable(
 		_GeometryClock: number,
 		-- Advances with each course the server announces (see GetCourseId)
 		_CourseId: number,
+		_Capture: CaptureState?,
+		_LastCaptureId: number,
+		_CaptureBoundaryAt: number?,
 		-- Oldest first
 		_PendingHits: { PendingHit },
 		_LastStriker: Player?,
@@ -310,7 +340,18 @@ local function newCourt(model: Model, geometry: Geometry): Court
 		Id = lastCourtId,
 		BallLaunched = trove:Add(Signal.new() :: Signal.Signal<Vector2, Vector2, StrikeTrace.StateStamp?, number>),
 		BallStruck = trove:Add(
-			Signal.new() :: Signal.Signal<Vector2, Vector2, StrikeTrace.StateStamp?, CourtBallMessage.Origin?, number>
+			Signal.new() :: Signal.Signal<Vector2, Vector2, StrikeTrace.StateStamp?, CourtBallMessage.Origin?, number, number?>
+		),
+		CaptureChanged = trove:Add(
+			Signal.new() :: Signal.Signal<
+				string,
+				Vector2,
+				Vector2,
+				StrikeTrace.StateStamp?,
+				number,
+				CourtBallMessage.Capture?,
+				CourtBallMessage.Origin?
+			>
 		),
 		BallEvent = trove:Add(Signal.new() :: Signal.Signal<BallSimulation.Event, StrikeTrace.StateStamp?, number>),
 		BallStopped = trove:Add(Signal.new() :: Signal.Signal<Vector2, StrikeTrace.StateStamp?, number>),
@@ -350,6 +391,9 @@ local function newCourt(model: Model, geometry: Geometry): Court
 		_GeometryVersion = 0,
 		_GeometryClock = 0,
 		_CourseId = 0,
+		_Capture = nil,
+		_LastCaptureId = 0,
+		_CaptureBoundaryAt = nil,
 		_PendingHits = {},
 		_LastStriker = nil,
 		_LastStrikeClock = nil,
@@ -636,6 +680,8 @@ end
 	Ball. Call it before announcing the new state, so the message carries it.
 ]]
 function Module._AdvanceGeneration(self: Court)
+	self._Capture = nil
+	self._CaptureBoundaryAt = nil
 	self._Generation += 1
 	self._GenerationClock = self._Clock
 	self._CourseId += 1
@@ -683,6 +729,7 @@ function Module.GetBallSnapshot(self: Court): BallSnapshot
 	end
 
 	return {
+		Capture = self:GetCapture(),
 		StateTime = self._ClockOrigin + self._BallClock,
 		Frame = self._Frame,
 		FloorTop = self._FloorTop,
@@ -742,6 +789,162 @@ function Module.ContainsPositionFor(self: Court, player: Player, worldPosition: 
 	return containsPoint(corners, self:ToCourtPosition(worldPosition), marginStuds)
 end
 
+function Module.GetCapture(self: Court): CourtBallMessage.Capture?
+	local capture = self._Capture
+	return if capture
+		then { Id = capture.Id, OwnerUserId = capture.Owner.UserId, ExpiresAt = capture.ExpiresAt }
+		else nil
+end
+
+function Module._CaptureBoundary(self: Court)
+	self._CaptureBoundaryAt = workspace:GetServerTimeNow()
+	self._CourseId += 1
+	self._BallClock = self._Clock
+	table.clear(self._History)
+	self:_Record(self._Clock, self._Ball.Position, self._Ball.Velocity)
+end
+
+function Module._ResumeCapture(self: Court)
+	local capture = self._Capture
+	if capture == nil then
+		return
+	end
+	self._Capture = nil
+	self._Ball.Velocity = capture.IncomingVelocity
+	self:_CaptureBoundary()
+	self.CaptureChanged:Fire(
+		"Resume",
+		self._Ball.Position,
+		self._Ball.Velocity,
+		self:GetTraceStamp(),
+		self._ClockOrigin + self._BallClock
+	)
+end
+
+function Module._UpdateCapture(self: Court)
+	local capture = self._Capture
+	if capture == nil then
+		return
+	end
+	local humanoid = capture.Character:FindFirstChildOfClass("Humanoid")
+	if
+		workspace:GetServerTimeNow() >= capture.ExpiresAt
+		or capture.Owner.Character ~= capture.Character
+		or humanoid == nil
+		or humanoid.Health <= 0
+		or not capture.IsOwnerCurrent()
+		or self:IsEliminated(capture.Owner)
+	then
+		self:_ResumeCapture()
+	end
+end
+
+function Module.TryCapture(
+	self: Court,
+	owner: Player,
+	position: Vector2,
+	courseId: number,
+	spendEnergy: () -> boolean,
+	isOwnerCurrent: () -> boolean,
+	origin: CourtBallMessage.Origin?
+): StrikeResult
+	if self._IsDestroyed or self._Connection == nil then
+		return "NotLaunched"
+	end
+	self:_UpdateCapture()
+	if self._Capture ~= nil then
+		return "BallHeld"
+	end
+	if courseId ~= self._CourseId then
+		return "StaleContext"
+	end
+	if self:IsEliminated(owner) then
+		return "Eliminated"
+	end
+	local now = workspace:GetServerTimeNow()
+	if (now - self._ClockOrigin) - self._Clock > WallDefenseConfig.Simulation.MaxCatchUpSeconds then
+		return "ClockDiscontinuity"
+	end
+	if self._MissClock ~= nil or self._PendingGoal ~= nil then
+		return "Missed"
+	end
+	if self._RelaunchAt ~= nil or self._Ball.Velocity == Vector2.zero then
+		return "NotLaunched"
+	end
+	local character = owner.Character
+	local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
+	if character == nil or humanoid == nil or humanoid.Health <= 0 or not isOwnerCurrent() then
+		return "Dead"
+	end
+	local reach = WallDefenseConfig.Strike.Radius + WallDefenseConfig.Strike.ServerToleranceStuds
+	if not ((position - self._Ball.Position).Magnitude <= reach) then
+		return "OutOfRange"
+	end
+	if not spendEnergy() then
+		return "NoEnergy"
+	end
+	self._LastCaptureId += 1
+	self._Capture = {
+		Id = self._LastCaptureId,
+		Owner = owner,
+		Character = character,
+		StartedAt = now,
+		ExpiresAt = now + WallDefenseConfig.PowerBurst.HoldSeconds,
+		IncomingVelocity = self._Ball.Velocity,
+		IsOwnerCurrent = isOwnerCurrent,
+	}
+	self._Ball.Velocity = Vector2.zero
+	self:_CaptureBoundary()
+	self.CaptureChanged:Fire(
+		"Capture",
+		self._Ball.Position,
+		Vector2.zero,
+		self:GetTraceStamp(),
+		self._ClockOrigin + self._BallClock,
+		self:GetCapture(),
+		origin
+	)
+	return "Captured"
+end
+
+function Module._ReleaseCapture(
+	self: Court,
+	striker: Player,
+	position: Vector2,
+	aim: Vector2,
+	captureId: number,
+	clickTime: number,
+	origin: CourtBallMessage.Origin?
+): StrikeResult
+	self:_UpdateCapture()
+	local capture = self._Capture
+	if capture == nil or capture.Id ~= captureId or capture.Owner ~= striker or clickTime < capture.StartedAt then
+		return "StaleCapture"
+	end
+	local reach = WallDefenseConfig.Strike.Radius + WallDefenseConfig.Strike.ServerToleranceStuds
+	if not ((position - self._Ball.Position).Magnitude <= reach) then
+		return "OutOfRange"
+	end
+	local direction = StrikeAim.resolve(aim, self:GetAimRule(striker))
+	local speeds = self:GetSpeeds()
+	if direction == nil or not BallSimulation.redirect(self._Ball, direction, speeds.PowerStrike, speeds.Max) then
+		return "InvalidAim"
+	end
+	self._Capture = nil
+	self._LastStriker = striker
+	self._LastStrikeClock = self._Clock
+	self:_CaptureBoundary()
+	self.BallStruck:Fire(
+		self._Ball.Position,
+		self._Ball.Velocity,
+		self:GetTraceStamp(),
+		origin,
+		self._ClockOrigin + self._BallClock,
+		self._SpeedTier
+	)
+	return "Struck"
+end
+
 --[[
 	Sends the ball along the aim (any length above zero, in Court space) if it
 	is in play and within the strike radius of the Player's Court position.
@@ -780,7 +983,8 @@ function Module.TryStrike(
 	rewindSeconds: number,
 	trace: StrikeTrace.CourtTrace?,
 	origin: CourtBallMessage.Origin?,
-	clickTime: number?
+	clickTime: number?,
+	captureId: number?
 ): StrikeResult
 	if trace ~= nil then
 		trace.RequestedRewind = rewindSeconds
@@ -808,6 +1012,17 @@ function Module.TryStrike(
 		and (now - self._ClockOrigin) - self._Clock > WallDefenseConfig.Simulation.MaxCatchUpSeconds
 	then
 		return "ClockDiscontinuity"
+	end
+
+	self:_UpdateCapture()
+	if captureId ~= nil then
+		return self:_ReleaseCapture(striker, playerPosition, aim, captureId, clickTime or now - rewindSeconds, origin)
+	end
+	if self._CaptureBoundaryAt ~= nil and (clickTime or now - rewindSeconds) < self._CaptureBoundaryAt then
+		return "CaptureBoundary"
+	end
+	if self._Capture ~= nil then
+		return "BallHeld"
 	end
 
 	-- Written as not (>=) so a NaN counts as no rewind
@@ -955,6 +1170,7 @@ function Module.Stop(self: Court)
 		return
 	end
 
+	self._Capture = nil
 	local position = self._Ball.Position
 	self._Ball = { Position = position, Velocity = Vector2.zero }
 	self._BallClock = self._Clock
@@ -1113,6 +1329,7 @@ function Module.Destroy(self: Court)
 	end
 
 	self._IsDestroyed = true
+	self._Capture = nil
 	for _, tween in self._PanelTweens do
 		tween:Cancel()
 	end
@@ -1363,6 +1580,7 @@ function Module._OnHeartbeat(self: Court, serverTime: number)
 		self:_Step(stepSeconds)
 	end
 	if dropped > 0 and not self._IsDestroyed then
+		self:_ResumeCapture()
 		-- Contacts from the retained steps have already left on the old mapping.
 		-- The baseline starts a new mapping at the end of the skipped interval.
 		self._ClockOrigin = serverTime - (self._Clock + self._Accumulator)
@@ -1396,6 +1614,11 @@ function Module._Step(self: Court, stepSeconds: number)
 	end
 
 	self._BallClock = self._Clock
+	local wasCaptured = self._Capture ~= nil
+	self:_UpdateCapture()
+	if wasCaptured then
+		return
+	end
 	local relaunchAt = self._RelaunchAt
 	if relaunchAt ~= nil then
 		if self._Clock >= relaunchAt then

@@ -50,10 +50,14 @@ local function sendEvent(
 	stateTime: number?,
 	stamp: StrikeTrace.StateStamp?,
 	origin: CourtBallMessage.Origin?,
-	reason: string?
+	reason: string?,
+	capture: CourtBallMessage.Capture?,
+	powerStrikeTier: number?
 )
 	local sentTime = workspace:GetServerTimeNow()
 	local message: CourtBallMessage.Event = {
+		Capture = capture,
+		PowerStrikeTier = powerStrikeTier,
 		Kind = kind,
 		CourtId = court.Id,
 		Generation = court:GetGeneration(),
@@ -97,6 +101,7 @@ local function sendSync(player: Player, court: Court.Court)
 	local snapshot = court:GetBallSnapshot()
 	local sentTime = workspace:GetServerTimeNow()
 	local message: CourtBallMessage.Sync = {
+		Capture = snapshot.Capture,
 		Kind = "Sync",
 		CourtId = court.Id,
 		Generation = court:GetGeneration(),
@@ -136,8 +141,38 @@ local function subscribe(player: Player, court: Court.Court)
 	trove:Connect(court.BallLaunched, function(position, velocity, stamp, stateTime)
 		sendEvent(player, court, "Launch", position, velocity, nil, nil, stateTime, stamp)
 	end)
-	trove:Connect(court.BallStruck, function(position, velocity, stamp, origin, stateTime)
-		sendEvent(player, court, "Strike", position, velocity, nil, nil, stateTime, stamp, origin)
+	trove:Connect(court.BallStruck, function(position, velocity, stamp, origin, stateTime, powerStrikeTier)
+		sendEvent(
+			player,
+			court,
+			"Strike",
+			position,
+			velocity,
+			nil,
+			nil,
+			stateTime,
+			stamp,
+			origin,
+			nil,
+			nil,
+			powerStrikeTier
+		)
+	end)
+	trove:Connect(court.CaptureChanged, function(kind, position, velocity, stamp, stateTime, capture, origin)
+		sendEvent(
+			player,
+			court,
+			kind :: CourtBallMessage.EventKind,
+			position,
+			velocity,
+			nil,
+			nil,
+			stateTime,
+			stamp,
+			origin,
+			nil,
+			capture
+		)
 	end)
 	trove:Connect(court.BallEvent, function(event, stamp, stateTime)
 		-- Only a WallHit names its place, which the client flashes
@@ -212,7 +247,7 @@ end
 function Module.resolve(player: Player, origin: CourtBallMessage.Origin, reason: string, court: Court.Court?): string
 	local subscription = subscriptions[player]
 	if court ~= nil and subscription ~= nil and subscription.Court == court and reason ~= "StaleContext" then
-		if reason == "Struck" then
+		if reason == "Struck" or reason == "Captured" then
 			return "Broadcast"
 		end
 		local cooldown = correctCooldowns[player] or Cooldown.new(CORRECT_COOLDOWN_SECONDS)
@@ -230,7 +265,8 @@ function Module.resolve(player: Player, origin: CourtBallMessage.Origin, reason:
 				snapshot.StateTime,
 				court:GetTraceStamp(),
 				origin,
-				reason
+				reason,
+				snapshot.Capture
 			)
 			return "Sent"
 		end

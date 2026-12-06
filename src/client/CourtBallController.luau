@@ -72,6 +72,8 @@ type View = {
 	FirstRequestId: number,
 	-- The server course last applied; local predictions do not change it
 	CourseId: number,
+	Capture: CourtBallMessage.Capture?,
+	CaptureBoundaryCourseId: number,
 	-- Of Polygon, as the server numbered its Panel changes
 	GeometryVersion: number,
 	-- Carries the Speed Tier attribute; nil when it had not replicated
@@ -432,6 +434,9 @@ end
 	it did or did not, which only StrikeTrace reads.
 ]]
 local function predictStrike(view: View, aim: Vector3, clickTime: number): string
+	if view.Capture ~= nil then
+		return "BallHeld"
+	end
 	if view.CursorTime ~= clickTime then
 		return "OutsideCursorTime"
 	end
@@ -818,16 +823,15 @@ local function renderStep(view: View, deltaSeconds: number)
 	end
 	trace.LastDrawn = position
 
-	-- A stopped ball is waiting to relaunch after a miss
-	local isMissed = view.State.Velocity == Vector2.zero
+	local isMissed = view.State.Velocity == Vector2.zero and view.Capture == nil
 	local pulse = math.max(view.PulseUntil - os.clock(), 0) / PULSE_SECONDS
 
 	local ball = view.Ball
 	ball.CFrame = view.Frame * CFrame.new(position.X, view.FloorTop + WallDefenseConfig.Ball.Height, position.Y)
 	ball.Size = Vector3.one * radius * 2 * (1 + PULSE_GROWTH * pulse)
-	ball.Color = if isMissed then MISSED_COLOR else BALL_COLOR
+	ball.Color = if view.Capture then Color3.fromRGB(255, 210, 70) elseif isMissed then MISSED_COLOR else BALL_COLOR
 	ball.Transparency = if isMissed then MISSED_TRANSPARENCY else 0
-	view.Trail.Enabled = not isMissed
+	view.Trail.Enabled = not isMissed and view.Capture == nil
 
 	local playerPosition, playerCourtPosition = getPlayerCourtPosition(view)
 	if playerPosition == nil or playerCourtPosition == nil then
@@ -858,6 +862,8 @@ end
 -- Strikes sent for the previous generation can only be refused, so they stop
 -- holding back the new Ball's events.
 local function enterGeneration(view: View, generation: number, courseId: number)
+	view.Capture = nil
+	view.CaptureBoundaryCourseId = 0
 	view.Generation = generation
 	view.CourseId = courseId
 	view.FirstRequestId = lastSentRequestId + 1
@@ -867,14 +873,13 @@ local function enterGeneration(view: View, generation: number, courseId: number)
 end
 
 local function setServerCourse(view: View, courseId: number)
-	if courseId ~= view.CourseId then
-		view.CourseId = courseId
-		CourtInputController.setStrikeContext({
-			CourtId = view.CourtId,
-			Generation = view.Generation,
-			CourseId = courseId,
-		})
-	end
+	view.CourseId = courseId
+	CourtInputController.setStrikeContext({
+		CourtId = view.CourtId,
+		Generation = view.Generation,
+		CourseId = courseId,
+		CaptureId = if view.Capture and view.Capture.OwnerUserId == player.UserId then view.Capture.Id else nil,
+	})
 end
 
 local function createView(sync: CourtBallMessage.Sync)
@@ -903,6 +908,8 @@ local function createView(sync: CourtBallMessage.Sync)
 		Generation = sync.Generation,
 		FirstRequestId = firstRequestId,
 		CourseId = sync.CourseId,
+		Capture = sync.Capture,
+		CaptureBoundaryCourseId = sync.CourseId,
 		GeometryVersion = sync.GeometryVersion,
 		Model = sync.Model,
 		Frame = sync.Frame,
@@ -949,6 +956,7 @@ local function createView(sync: CourtBallMessage.Sync)
 		CourtId = sync.CourtId,
 		Generation = sync.Generation,
 		CourseId = sync.CourseId,
+		CaptureId = if sync.Capture and sync.Capture.OwnerUserId == player.UserId then sync.Capture.Id else nil,
 	})
 
 	-- A Court created in the same moment as its Sync can arrive before its model
@@ -998,6 +1006,17 @@ local function onCourtBallMessage(message: CourtBallMessage.Message)
 		)
 	end
 	if message.Kind == "Sync" then
+		local previous = currentView
+		if
+			previous
+			and message.CourtId == previous.CourtId
+			and (
+				message.Generation < previous.Generation
+				or (message.Generation == previous.Generation and message.CourseId < previous.CourseId)
+			)
+		then
+			return
+		end
 		if isInCourt() then
 			createView(message :: CourtBallMessage.Sync)
 		end
@@ -1036,6 +1055,9 @@ local function onCourtBallMessage(message: CourtBallMessage.Message)
 			ignoredReason = "EarlierGeneration"
 		elseif event.Generation > view.Generation then
 			enterGeneration(view, event.Generation, event.CourseId)
+		end
+		if event.Kind ~= "WallBroken" and event.CourseId < view.CaptureBoundaryCourseId then
+			ignoredReason = "BeforeCaptureBoundary"
 		end
 	end
 	local origin = message.Origin
@@ -1120,7 +1142,30 @@ local function onCourtBallMessage(message: CourtBallMessage.Message)
 	-- until its answer arrives
 	local stateTime = assert(event.StateTime, "Ball course requires StateTime")
 	local received = workspace:GetServerTimeNow()
+	if
+		event.Kind == "Capture"
+		or event.Kind == "Resume"
+		or event.PowerStrikeTier ~= nil
+		or event.Capture ~= nil
+		or view.Capture ~= nil
+	then
+		view.Capture = event.Capture
+		view.CaptureBoundaryCourseId = math.max(view.CaptureBoundaryCourseId, event.CourseId)
+		table.clear(view.Pending)
+		view.ActivePredictionId = nil
+		view.PredictedFromCourseId = nil
+		view.Trace.Comparison = nil
+		view.PulseUntil = 0
+		setCourse(view, event.Position, event.Velocity, stateTime, received, false, math.huge, event.TraceStamp)
+		setServerCourse(view, event.CourseId)
+		if event.PowerStrikeTier ~= nil then
+			view.PulseUntil = os.clock() + PULSE_SECONDS
+			CameraShake.add(WallDefenseConfig.Feedback.CameraShake.BallHit)
+		end
+		return
+	end
 	if event.Kind == "Stop" then
+		view.Capture = nil
 		table.clear(view.Pending)
 		view.ActivePredictionId = nil
 		view.PulseUntil = 0

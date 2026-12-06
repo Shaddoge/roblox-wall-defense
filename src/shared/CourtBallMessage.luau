@@ -25,15 +25,29 @@ local StrikeTrace = require(script.Parent.StrikeTrace)
 -- the Court ending the ball for good (a finished Match): unlike a Miss, no strike can
 -- save it. WallBroken opens a Goal Area: Side and Panel name the place in the
 -- Wall, and the client switches that Panel to a Miss in its own simulation.
-export type EventKind = "Launch" | "Bounce" | "WallHit" | "Strike" | "Miss" | "Correct" | "Stop" | "WallBroken"
+export type EventKind =
+	"Launch"
+	| "Bounce"
+	| "WallHit"
+	| "Strike"
+	| "Miss"
+	| "Correct"
+	| "Stop"
+	| "WallBroken"
+	| "Capture"
+	| "Resume"
+
+export type Capture = { Id: number, OwnerUserId: number, ExpiresAt: number }
 
 export type Origin = { UserId: number, RequestId: number }
 -- The Court, Ball generation and server course a client is drawing, which
 -- its Strike requests name
-export type Context = { CourtId: number, Generation: number, CourseId: number }
+export type Context = { CourtId: number, Generation: number, CourseId: number, CaptureId: number? }
 export type StrikeResult = { Kind: "StrikeResult", Origin: Origin, Reason: string }
 
 export type Event = {
+	Capture: Capture?,
+	PowerStrikeTier: number?,
 	Kind: EventKind,
 	CourtId: number,
 	Generation: number,
@@ -71,6 +85,7 @@ export type Territory = {
 }
 
 export type Sync = {
+	Capture: Capture?,
 	Kind: "Sync",
 	CourtId: number,
 	Generation: number,

@@ -2,6 +2,24 @@
 
 Newest entry first. Each entry records what was observed, what changed because of it, and the next test. Fun is judged by the developer; record the verdict in their words, not as a claim.
 
+## 2026-12-06: Power Burst capture/release slice
+
+**Scope.** Scripted Studio tests only, with two clients in the current game place (80948354916226). Live Energy earning and controls are not built. `PowerBurstReproHarness.checkRules()` runs on an isolated temporary Court; `.prepare(player)` seeds a real network trial. The existing Strike overlap practice config was enabled. Fixture Energy was granted on the server. No human feel verdict is claimed.
+
+**Final-source rule fixture.** All 37 assertions passed (including repeated capture setup assertions): refusal without Energy, range/course checks, spend once, capture snapshot, exclusive ownership, out-of-range/invalid-aim release retaining the hold, stale id and old-input boundaries, Tier 4 release at 120, Normal return at 84, expiry winning at the deadline and restoring incoming velocity/credit once, owner/character loss, pending damage committing once during a hold, a Panel change preserving the hold, Stop/Destroy and clock discontinuity cleanup. Earlier checks exposed a one-tick resume baseline issue; `_Step` now returns after a hold ends there, so motion starts on the next step.
+
+| Network trial | Observed result |
+| --- | --- |
+| Zero configured delay/jitter/loss; capture, release after 0.45 s | Both clients received capture id 1, owner -1 and the same expiry, then course 5 Power Strike at Tier 0, 90 studs/s. Both sampled the held visual at zero displacement over 0.1 s, opaque gold. |
+| 60 ms each way, 20 ms jitter, no loss; simultaneous contenders | Player1 captured; Player2 received BallHeld. Energy became 0 and 100 respectively. Both clients received capture and subsequent Resume at the saved 0.01 studs/s. |
+| Same delayed profile; release click held locally for 1.1 s | Capture id 3 expired before the request arrived. Server returned StaleCapture; the client received Capture, Resume, then Correct with StaleCapture on the resumed course. Ball stayed at its incoming 0.01 studs/s; no late Power or Normal Strike occurred. |
+| Same delayed profile; Tier 0 capture, server raises Tier to 4 and resyncs owner during hold, release after 0.45 s | Owner reconstructed the hold from Sync; both clients received course 17 at Tier 4, 120 studs/s. A preceding run measured 0.865 s remaining in the held Sync. |
+| Malformed requests, duplicate and burst | NaN click time and NaN position each returned Malformed; an obsolete Court context returned StaleContext. Repeating the same request id produced no additional decision. A subsequent burst of 12 unique obsolete-context requests produced exactly 8 decisions, matching the shared per-second admission cap. |
+
+Initial exploratory runs inherited Studio's prior profile (55 ms/30 ms jitter/0.5% loss outbound, 60 ms/20 ms jitter/0.4% loss inbound). They confirmed matching Tier 4 release events but are not labeled zero latency. Later trials explicitly set the profiles above. The playtest windows were closed after verification. Runtime logs contained existing ProfileStore/asset warnings and MCP wait-expression parsing messages; no game-code error was observed in the tested paths.
+
+**Limits and next tests.** These establish state transitions and selected network behavior, not acceptance of mobile controls or human timing. Power release is currently unpredicted. The isolated fixture directly forces deadlines and owner loss; real disconnect/respawn and contraction during capture, all eligibility/refusal variants, historical message reordering and repeated-session resource counts still need broader Studio testing. Compare real damaging hits from Normal and Power releases, and test high latency/packet loss and moving defenders before treating E-1 to E-4 and PB-1 to PB-7 as fully covered. Energy persistence and earning belong to the next slice.
+
 ## 2026-12-06: Panel-change timing in paired Studio trials
 
 A Panel break reproduced the same-course predicted refusal. In four trials the client predicted a Strike and the server's Ball was within 1.22 studs of the defender at the requested time. The damage commit put the geometry floor 108–112 ms later. At that floor the outgoing Ball was 10.900 studs away, beyond the 10-stud server limit. Both historical samples used the same validated striker position. The generation and course stayed the same, the rewind was within its cap, and the history sampler added no shift. All four replies were corrections. [Joined inputs, server decisions and replies](traces/2026-12-06-panel-timing/trials.jsonl)
