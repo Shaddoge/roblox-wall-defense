@@ -6,7 +6,11 @@
 	state, and every later message is one change of the ball's course. Positions
 	and velocities are in Court space, as BallSimulation uses. StateTime is
 	the server time represented by the Ball state. SentTime is sampled for
-	each dispatch. Time aliases SentTime for the existing client extrapolator.
+	each dispatch. Time aliases SentTime for older clients.
+
+	Every Sync and Event names its Court and the Ball's generation (see
+	Court:GetGeneration), which a Strike request sends back so the server can
+	refuse a click made for a Ball that has since been replaced.
 ]]
 
 local BallSimulation = require(script.Parent.BallSimulation)
@@ -20,8 +24,15 @@ local StrikeTrace = require(script.Parent.StrikeTrace)
 -- Wall, and the client switches that Panel to a Miss in its own simulation.
 export type EventKind = "Launch" | "Bounce" | "WallHit" | "Strike" | "Miss" | "Correct" | "Stop" | "WallBroken"
 
+export type Origin = { UserId: number, RequestId: number }
+-- The Court and Ball generation a client is drawing, which its Strike requests name
+export type Context = { CourtId: number, Generation: number }
+export type StrikeResult = { Kind: "StrikeResult", Origin: Origin, Reason: string }
+
 export type Event = {
 	Kind: EventKind,
+	CourtId: number,
+	Generation: number,
 	-- Only for WallHit and WallBroken: the side's index in the Sync's Polygon
 	Side: number?,
 	-- Only for WallHit and WallBroken: counting from 1 at the side's Start
@@ -33,8 +44,9 @@ export type Event = {
 	StateTime: number?,
 	SentTime: number,
 	Time: number,
-	-- Studio diagnostics. Origin is present only for a correlated Strike or Correct.
-	Origin: StrikeTrace.Origin?,
+	-- Accepted Strike or rejected Correct.
+	Origin: Origin?,
+	Reason: string?,
 	TraceStamp: StrikeTrace.StateStamp?,
 }
 
@@ -52,6 +64,8 @@ export type Territory = {
 
 export type Sync = {
 	Kind: "Sync",
+	CourtId: number,
+	Generation: number,
 	Frame: CFrame,
 	-- The Court's model, whose attributes carry the owners and the result (see
 	-- CourtAttributes). Nil if it had not replicated when the Sync arrived.
@@ -74,6 +88,6 @@ export type Sync = {
 	TraceStamp: StrikeTrace.StateStamp?,
 }
 
-export type Message = Event | Sync
+export type Message = Event | Sync | StrikeResult
 
 return {}

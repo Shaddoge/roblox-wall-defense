@@ -17,8 +17,8 @@ local Fusion = require(ReplicatedStorage.Packages.fusion)
 local Signal = require(ReplicatedStorage.Packages.signal)
 
 local Cooldown = require(ReplicatedStorage.Shared.Cooldown)
+local CourtBallMessage = require(ReplicatedStorage.Shared.CourtBallMessage)
 local PlayerAttributes = require(ReplicatedStorage.Shared.PlayerAttributes)
-local StrikeTrace = require(ReplicatedStorage.Shared.StrikeTrace)
 local WallDefenseConfig = require(ReplicatedStorage.Shared.WallDefenseConfig)
 local CourtAim = require(script.Parent.CourtAim)
 local DashButton = require(script.Parent.DashButton)
@@ -42,11 +42,12 @@ local Module = {
 	-- Fires with the world aim and the server time of the click when a strike
 	-- request is sent, so the swing and the ball can react at once. The server
 	-- still decides whether the strike happened.
-	StrikeSent = Signal.new() :: Signal.Signal<Vector3, number, number?>,
+	StrikeSent = Signal.new() :: Signal.Signal<Vector3, number, number>,
 }
 
 local player = Players.LocalPlayer
-local isStudio = RunService:IsStudio()
+-- The Court and Ball generation the client is drawing; nil until a Sync arrives
+local strikeContext: CourtBallMessage.Context? = nil
 local lastStrikeRequestId = 0
 local strikeCooldown = Cooldown.new(WallDefenseConfig.Strike.CooldownSeconds)
 local dashCooldown = Cooldown.new(WallDefenseConfig.Dash.CooldownSeconds)
@@ -70,25 +71,36 @@ local function getAliveCharacterParts(): (BasePart?, Humanoid?)
 	return root, humanoid
 end
 
-local function sendStrike(direction: Vector3?)
+--[[
+	Sends a strike request. holdSeconds is for Studio fixtures only: it delays
+	the send, with everything captured at the click, to reproduce a request
+	that is still in flight when the Ball or character is replaced.
+]]
+local function sendStrike(direction: Vector3?, holdSeconds: number?)
 	local remote = requestStrike
 	local root = getAliveCharacterParts()
+	local context = strikeContext
 	-- The cooldown is used last, so a request that cannot be sent costs nothing
-	if remote == nil or direction == nil or root == nil or not strikeCooldown:TryUse() then
+	if remote == nil or direction == nil or root == nil or context == nil or not strikeCooldown:TryUse() then
 		return
 	end
 	-- The time and position ride with the request so the server can judge the
 	-- strike as of the moment the Player saw the ball there, from where they
 	-- stood (the server's copy of the Player trails by a third of a second)
 	local clickTime = workspace:GetServerTimeNow()
-	if isStudio then
-		lastStrikeRequestId = StrikeTrace.nextRequestId(lastStrikeRequestId)
-		remote:FireServer(direction, clickTime, root.Position, lastStrikeRequestId)
-		Module.StrikeSent:Fire(direction, clickTime, lastStrikeRequestId)
-	else
-		remote:FireServer(direction, clickTime, root.Position)
-		Module.StrikeSent:Fire(direction, clickTime)
+	lastStrikeRequestId += 1
+	local requestId = lastStrikeRequestId
+	local position = root.Position
+	local character = player.Character
+	local function fire()
+		remote:FireServer(direction, clickTime, position, requestId, context.CourtId, context.Generation, character)
 	end
+	if holdSeconds then
+		task.delay(holdSeconds, fire)
+	else
+		fire()
+	end
+	Module.StrikeSent:Fire(direction, clickTime, requestId)
 end
 
 -- With shift lock the mouse is pinned to the middle of the screen and the
@@ -258,6 +270,39 @@ local function setUpAsync()
 
 	UserInputService.InputBegan:Connect(onInputBegan)
 	UserInputService.InputEnded:Connect(onInputEnded)
+	if RunService:IsStudio() then
+		local swingAtAttribute = "StrikeFixtureSwingAt"
+		player:GetAttributeChangedSignal(swingAtAttribute):Connect(function()
+			local swingAt = player:GetAttribute(swingAtAttribute)
+			if typeof(swingAt) ~= "number" or swingAt <= workspace:GetServerTimeNow() then
+				return
+			end
+			local character = player.Character
+			task.delay(swingAt - workspace:GetServerTimeNow(), function()
+				if
+					player:GetAttribute(swingAtAttribute) ~= swingAt
+					or player.Character ~= character
+					or not isInCourt()
+				then
+					return
+				end
+				local root = getAliveCharacterParts()
+				local hold = player:GetAttribute("StrikeFixtureHoldSeconds")
+				if root then
+					sendStrike(CourtAim.flatten(root.CFrame.LookVector), if typeof(hold) == "number" then hold else nil)
+				end
+			end)
+		end)
+	end
+end
+
+--[[
+	Sets the Court and Ball generation that strike requests name, from what
+	CourtBallController is drawing. Nil stops strikes being sent, since the
+	server could only refuse them.
+]]
+function Module.setStrikeContext(context: CourtBallMessage.Context?)
+	strikeContext = context
 end
 
 function Module.init() end

@@ -203,13 +203,37 @@ Not exact authority over a client-owned character: the server only notices a mov
 
 ## Temporal synchronization review (2026-12-06, proposed)
 
-**Milestone 0.4 status.** Step 1 diagnostics and the nearly still and 4G measurements are recorded in [the playtest log](playtest-log.md). Step 2A is implemented. Two Studio clients received matching Bounce and WallHit state timestamps. The capped-stall Sync was verified in a deterministic local run. Step 2B (the client simulation cursor) and Steps 3 through 7 await separate review.
+**Milestone 0.4 status.** Step 1 diagnostics and the nearly still and 4G measurements are recorded in [the playtest log](playtest-log.md). Two Studio clients verified Step 2A course timestamps, Step 2B cursor targets, and Step 3A request ownership with network emulation. Step 3B.1 (stale-context rejection) passed its solo Studio acceptance test. The rest of 3B, 3C, and Steps 4 through 7 await review.
 
 ### Step 2A — Authoritative Ball state time
 
-The Court maps simulation seconds to server seconds with a fixed origin established at launch. Before launch, a Sync describes the stationary state created with the Court. Each Heartbeat measures the elapsed server time from the last completed tick on this mapping, including the fractional tick already waiting. Sync and Correct carry the time of the Ball state they copy. An accepted Strike carries its replay endpoint. Bounce, WallHit, and Miss carry their contact time within the step, including a Miss found during replay. WallBroken carries geometry only. Each recipient gets a separate `SentTime`. The existing client still extrapolates from its `Time` field, an alias of `SentTime`.
+The Court maps simulation seconds to server seconds with a fixed origin established at launch. Before launch, a Sync describes the stationary state created with the Court. Each Heartbeat measures the elapsed server time from the last completed tick on this mapping, including the fractional tick already waiting. Sync and Correct carry the time of the Ball state they copy. An accepted Strike carries its replay endpoint. Bounce, WallHit, and Miss carry their contact time within the step, including a Miss found during replay. WallBroken carries geometry only. Each recipient gets a separate `SentTime`. The wire field `Time` aliases `SentTime` for older clients.
 
 When more than 250 ms is due, the Court simulates the earliest 250 ms on the existing mapping and skips the excess at the end. It reanchors the completed state, replaces its rewind history with that baseline, and sends one Sync to each current subscriber. A Strike whose original click predates this boundary returns `ClockDiscontinuity` even if its clamped age would fit. A request processed during a stall before Heartbeat establishes the new baseline returns the same reason. Held Wall hits and Goal Area entries keep their Court-clock deadlines.
+
+### Step 2B — Client Ball simulation cursor
+
+Each applied course starts at its authoritative `StateTime`. The raw Ball advances to estimated server time at receipt and render, and to the recorded click time before local prediction. Repeated calls for the same target consume zero additional time. Render delta drives visual offset decay. StrikeTrace reports the production cursor in server seconds as `cursorTime` and converts it to Court seconds when a trace stamp is available.
+
+A moving Ball can advance up to 0.5 s per new target. Later frames drain the backlog. A click the cursor cannot reach, including a click preceding a future-dated baseline, skips local prediction and still receives normal server judgment. A fresh Sync replaces the view and clears pending predictions. A replayed Miss can carry an earlier contact time than the preceding Strike and still stop the Ball.
+
+### Step 3A — Identify and resolve Strike requests
+
+Every sent swing carries an increasing integer RequestId for that player's connection. The server identifies the sender, admits each ID at most once, and limits processing to eight new IDs per player per one-second window. The existing gameplay cooldown still judges swings. A subscribed striker receives acceptance through the shared Strike broadcast. A refused request normally receives a private Correct with its reason and the authoritative course. A throttled correction or missing subscription uses a private StrikeResult carrying the outcome only. Requests outside admission can expire locally.
+
+Each client records which outstanding requests actually redirected its Ball. A peer Strike adopts the peer's course and plays its feedback while the local request remains outstanding. Each answer retires its matching local entry. The active view suppresses repeated responses from the same sender using the increasing IDs. A predicted rejection without a snapshot requests Sync if that prediction still drives the Ball. Unanswered inputs expire after one second, checked from render as well as input. Sync recovery retries every 0.6 s until the view is replaced or destroyed.
+
+The next proposed slices are 3B for Court/Rally identity, geometry and authoritative course ordering, then 3C for rebuilding compatible pending redirects after an authoritative update.
+
+### Step 3B.1 — Reject a Strike made for an earlier context
+
+Each Court has a server-unique `Id` and its Ball a `Generation`, sent in every Sync and Event whether or not tracing is on. The generation advances on launch (including a relaunch), Stop, clock reset, and a test fixture reseed. It is kept through Bounces, Strikes, and a pending Miss, so a save clicked just before a Miss still counts. A Strike request sends `CourtId`, `Generation`, and the character it was made with, after the RequestId. `StrikeService` checks them after `NoCourt` and before `Dead`, the cooldown, the claim check, and `Court:TryStrike`. A mismatch, or a character that no longer exists, returns `StaleContext` as a private StrikeResult with no Correct. `TryStrike` also never rewinds to before the current generation began.
+
+The client sends and predicts Strikes only once a Sync has named the Court and generation (`CourtInputController.setStrikeContext`). A Sync or Event with a newer generation drops the pending entries for the old one. Events from an older generation or another Court are ignored. Answers to this Player's requests sent before the current generation began (RequestId below the view's `FirstRequestId`) leave the Ball and the current pending Strikes alone. A repeated Sync of the same Court and generation keeps answering requests already sent.
+
+Assumptions: Court IDs need to be unique only within one server. A Malformed rejection still receives a Correct, as before.
+
+**Acceptance test (Studio, solo, StrikeTrace off).** In a one-player Solo Practice playtest, run `workspace:SetAttribute("StrikeFixtureStaleContext", true)` in the server Command Bar. `StrikeReproHarness` schedules the client's normal fixture swing and holds its request 2.5 s on the client (`StrikeFixtureHoldSeconds`). Meanwhile it relaunches the Ball, respawns the character, or moves the Player to a new Solo Practice Court. Each trial checks that the held request returns `StaleContext` and causes no Strike, Ball movement, or generation change. A fresh click 0.1 s later, inside the server cooldown, must return `Struck`. A fourth trial runs the Ball into the Miss wall past the Player. The click lands 40 ms before the Miss and arrives after it, within the rewind. The trial checks that it saves the Ball on the same generation and cancels the relaunch. The Output prints PASS or FAIL per trial and a total.
 
 ### What the latest trace establishes
 

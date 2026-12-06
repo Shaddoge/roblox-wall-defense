@@ -22,6 +22,7 @@ local RunService = game:GetService("RunService")
 local WallDefenseConfig = require(ReplicatedStorage.Shared.WallDefenseConfig)
 local ArenaService = require(script.Parent.ArenaService)
 local CourtBallService = require(script.Parent.CourtBallService)
+local CourtRegistry = require(script.Parent.CourtRegistry)
 local PlayerService = require(script.Parent.PlayerService)
 local PracticeService = require(script.Parent.PracticeService)
 local SessionService = require(script.Parent.SessionService)
@@ -61,6 +62,18 @@ local function tryPair()
 		matchPlayers = {}
 		for _, player in group do
 			PracticeService.begin(player)
+		end
+		return
+	end
+
+	if count == 2 and WallDefenseConfig.TestMatch.StrikeOverlapPractice then
+		local session = ArenaService.getMatchSession()
+		local court = if session then CourtRegistry.get(session) else nil
+		if court then
+			require(script.Parent.StrikeReproHarness).prepareCourt(court)
+			for _, player in group do
+				CourtBallService.resync(player)
+			end
 		end
 	end
 end

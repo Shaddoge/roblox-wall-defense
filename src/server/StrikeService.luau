@@ -18,11 +18,20 @@
 
 	A refused strike is answered with the ball's real state, since the client
 	has already moved its ball as if the strike had happened.
+
+	Each request also names the Court, Ball generation and character it was
+	made for. A mismatch is refused as StaleContext before the cooldown or the
+	rewind, so a click made before a relaunch, a respawn or a move to another
+	Court is never judged against the state that replaced it.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local Signal = require(ReplicatedStorage.Packages.signal)
+
 local Cooldown = require(ReplicatedStorage.Shared.Cooldown)
+local CourtBallMessage = require(ReplicatedStorage.Shared.CourtBallMessage)
+local Court = require(script.Parent.Court)
 local StrikeTrace = require(ReplicatedStorage.Shared.StrikeTrace)
 local WallDefenseConfig = require(ReplicatedStorage.Shared.WallDefenseConfig)
 local ClaimCheck = require(script.Parent.ClaimCheck)
@@ -37,12 +46,21 @@ type Session = Session.Session
 
 local RequestStrike = ReplicatedStorage.Shared.Remotes.RequestStrike :: RemoteEvent
 
-local Module = {}
+local Module = {
+	-- Every admitted request's Player, RequestId and result reason, for Studio fixtures
+	StrikeDecided = Signal.new() :: Signal.Signal<Player, number, string>,
+}
+
+-- What the client says it was looking at when it clicked; checked by isCurrentContext
+type RequestContext = {
+	CourtId: unknown,
+	Generation: unknown,
+	Character: unknown,
+}
 
 -- What a strike decision used, filled in only while StrikeTrace is enabled
 type Record = {
 	ReceivedAt: number,
-	Origin: StrikeTrace.Origin?,
 	CooldownRemaining: number?,
 	ServerPosition: Vector2?,
 	ClaimedPosition: Vector2?,
@@ -59,16 +77,61 @@ local cooldowns: { [Player]: Cooldown.Cooldown? } = {}
 -- reached; their claims are ignored while they stay in it
 local distrustedSessions: { [Player]: Session? } = {}
 
-local function correct(player: Player, record: Record?)
-	local status = CourtBallService.correct(player, if record then record.Origin else nil)
-	if record ~= nil then
-		record.Correction = status
+-- Bound all replies, including lightweight cooldown rejections during a burst.
+local REQUESTS_PER_SECOND = 8
+local admissions: { [Player]: { LastId: number, WindowStart: number, Count: number } } = {}
+
+local function admit(player: Player, id: unknown): CourtBallMessage.Origin?
+	if typeof(id) ~= "number" or id < 1 or id > 2 ^ 53 - 1 or id ~= math.floor(id) then
+		return nil
 	end
+	local now = os.clock()
+	local admission = admissions[player]
+	if admission == nil then
+		admission = { LastId = 0, WindowStart = now, Count = 0 }
+		admissions[player] = admission
+	end
+	if id <= admission.LastId then
+		return nil
+	end
+	admission.LastId = id
+	if now - admission.WindowStart >= 1 then
+		admission.WindowStart = now
+		admission.Count = 0
+	end
+	if admission.Count >= REQUESTS_PER_SECOND then
+		return nil
+	end
+	admission.Count += 1
+	return { UserId = player.UserId, RequestId = id }
 end
 
--- Returns the reason for the decision, which only the trace reads
-local function judgeStrike(player: Player, aim: unknown, clickTime: unknown, position: unknown, record: Record?): string
+local function isInteger(value: unknown): boolean
+	return typeof(value) == "number" and value >= 0 and value <= 2 ^ 53 - 1 and value == math.floor(value)
+end
+
+-- A destroyed character reaches the server as nil, so it never matches.
+local function isCurrentContext(player: Player, court: Court.Court, context: RequestContext): boolean
+	return context.CourtId == court.Id
+		and context.Generation == court:GetGeneration()
+		and context.Character ~= nil
+		and context.Character == player.Character
+end
+
+local function judgeStrike(
+	player: Player,
+	aim: unknown,
+	clickTime: unknown,
+	position: unknown,
+	context: RequestContext,
+	court: Court.Court?,
+	origin: CourtBallMessage.Origin,
+	record: Record?
+): string
 	if typeof(aim) ~= "Vector3" or typeof(clickTime) ~= "number" or typeof(position) ~= "Vector3" then
+		return "Malformed"
+	end
+	if not isInteger(context.CourtId) or not isInteger(context.Generation) then
 		return "Malformed"
 	end
 	local aimDirection = aim :: Vector3
@@ -84,9 +147,11 @@ local function judgeStrike(player: Player, aim: unknown, clickTime: unknown, pos
 		return "Malformed"
 	end
 
-	local court = CourtActionGuard.getCourt(player)
 	if court == nil then
 		return "NoCourt"
+	end
+	if not isCurrentContext(player, court, context) then
+		return "StaleContext"
 	end
 	local root = CourtActionGuard.getAliveRoot(player)
 	if root == nil then
@@ -104,7 +169,6 @@ local function judgeStrike(player: Player, aim: unknown, clickTime: unknown, pos
 		record.CooldownRemaining = cooldown:GetRemaining()
 	end
 	if not cooldown:TryUse() then
-		correct(player, record)
 		return "Cooldown"
 	end
 
@@ -127,7 +191,6 @@ local function judgeStrike(player: Player, aim: unknown, clickTime: unknown, pos
 		record.IsDistrusted = isDistrusted
 	end
 	if not isDistrusted and not ClaimCheck.isReachable(claim, serverPosition, allowance) then
-		correct(player, record)
 		return "Unreachable"
 	end
 
@@ -135,7 +198,6 @@ local function judgeStrike(player: Player, aim: unknown, clickTime: unknown, pos
 	if record ~= nil then
 		record.StrikerPosition = strikerPosition
 	end
-	local origin = if record then record.Origin else nil
 	local result = court:TryStrike(
 		player,
 		strikerPosition,
@@ -145,14 +207,12 @@ local function judgeStrike(player: Player, aim: unknown, clickTime: unknown, pos
 		origin,
 		clickedAt
 	)
-	if result ~= "Struck" then
-		correct(player, record)
-	elseif not isDistrusted then
-		local status = MovementGuard.expectClaim(player, claim, if origin then origin.RequestId else nil)
+	if result == "Struck" and not isDistrusted then
+		local status = MovementGuard.expectClaim(player, claim, origin.RequestId)
 		if record ~= nil then
 			record.ClaimCheck = status
 		end
-	elseif record ~= nil then
+	elseif result == "Struck" and record ~= nil then
 		record.ClaimCheck = "Distrusted"
 	end
 	return result
@@ -162,20 +222,32 @@ local function onClaimFailed(player: Player)
 	distrustedSessions[player] = SessionService.getSessionOf(player)
 end
 
-local function onStrikeRequested(player: Player, aim: unknown, clickTime: unknown, position: unknown, request: unknown)
-	if not StrikeTrace.isEnabled() then
-		judgeStrike(player, aim, clickTime, position, nil)
+local function onStrikeRequested(
+	player: Player,
+	aim: unknown,
+	clickTime: unknown,
+	position: unknown,
+	request: unknown,
+	courtId: unknown,
+	generation: unknown,
+	character: unknown
+)
+	local origin = admit(player, request)
+	if origin == nil then
 		return
 	end
-
 	local receivedAt = workspace:GetServerTimeNow()
-	local requestId = StrikeTrace.getRequestId(request)
-	local record: Record = {
-		ReceivedAt = receivedAt,
-		Origin = if requestId then { UserId = player.UserId, RequestId = requestId } else nil,
-		Court = {},
-	}
-	local reason = judgeStrike(player, aim, clickTime, position, record)
+	local record: Record? = if StrikeTrace.isEnabled() then { ReceivedAt = receivedAt, Court = {} } else nil
+	local activeCourt = CourtActionGuard.getCourt(player)
+	local context = { CourtId = courtId, Generation = generation, Character = character }
+	local reason = judgeStrike(player, aim, clickTime, position, context, activeCourt, origin, record)
+	local delivery = CourtBallService.resolve(player, origin, reason, activeCourt)
+	Module.StrikeDecided:Fire(player, origin.RequestId, reason)
+	if record == nil then
+		return
+	end
+	record.Correction = delivery
+	local requestId = origin.RequestId
 	local decidedAt = workspace:GetServerTimeNow()
 	local click = if typeof(clickTime) == "number" and math.abs(clickTime) < math.huge then clickTime else nil
 	local court = record.Court
@@ -251,6 +323,7 @@ local function onStrikeRequested(player: Player, aim: unknown, clickTime: unknow
 end
 
 local function onPlayerLeaving(player: Player)
+	admissions[player] = nil
 	cooldowns[player] = nil
 	distrustedSessions[player] = nil
 end

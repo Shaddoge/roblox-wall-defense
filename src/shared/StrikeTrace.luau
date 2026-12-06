@@ -18,17 +18,11 @@ local WallDefenseConfig = require(script.Parent.WallDefenseConfig)
 -- Bounds the Output even if something sends far more requests than a Player can
 local MAX_LINES_PER_SECOND = 20
 local SUMMARY_EVERY = 20
-local MAX_REQUEST_ID = 2 ^ 31 - 1
 
 export type Side = "S" | "C"
 
-export type Origin = {
-	UserId: number,
-	RequestId: number,
-}
-
 -- Copied alongside the state when it is produced. These clocks are for
--- observation only. The client still uses the message's send time for play.
+-- observation only. The client uses StateTime for its simulation cursor.
 export type StateStamp = {
 	Epoch: number,
 	GeometryVersion: number,
@@ -78,17 +72,6 @@ end
 
 function Module.isEnabled(): boolean
 	return isStudio and (WallDefenseConfig.Diagnostics.StrikeTrace or workspace:GetAttribute("StrikeTrace") == true)
-end
-
-function Module.nextRequestId(previous: number): number
-	return previous % MAX_REQUEST_ID + 1
-end
-
-function Module.getRequestId(value: unknown): number?
-	if typeof(value) == "number" and value >= 1 and value <= MAX_REQUEST_ID and value == math.floor(value) then
-		return value
-	end
-	return nil
 end
 
 --[[

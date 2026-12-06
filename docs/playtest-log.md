@@ -2,6 +2,40 @@
 
 Newest entry first. Each entry records what was observed, what changed because of it, and the next test. Fun is judged by the developer; record the verdict in their words, not as a claim.
 
+## 2026-12-06 — Step 3B.1 stale-context rejection
+
+Ran the solo acceptance test (`workspace:SetAttribute("StrikeFixtureStaleContext", true)`, see [architecture.md](architecture.md#step-3b1--reject-a-strike-made-for-an-earlier-context)) with StrikeTrace off and Studio's network emulation on. Measured `GetNetworkPing` was about 0.12 s. Relaunch, Respawn, CourtSwitch, and SaveBeforeMiss passed, 4/4 on two consecutive runs. In a traced run, the held CourtSwitch request (age 2.65 s) returned StaleContext with only a StrikeResult and no cooldown check. The fresh click 84 ms later was accepted with a 0.145 s rewind.
+
+Two fixture timing issues were fixed while bringing the test up. A swing scheduled only 0.12 s ahead reached the client after its time and was skipped. The save's click time was measured from `now` rather than the seeded Ball's state time, so it could land after the Miss.
+
+A later run by the developer failed Relaunch with "the held request struck the Ball", while the held request itself returned StaleContext. The fixture had read the Strike count and Ball state when its wait loop resumed. With network emulation, the fresh click could be judged in that same gap, so its Strike was counted against the held request. Each decision now records the Strike count, Miss, Ball snapshot, and generation as it fires. After the fix, three consecutive runs passed 4/4, and a fourth passed its first three trials before its log was cut off.
+
+Client handling of a late StaleContext answer was not checked separately in Studio; the client ignores it by RequestId. Two-client behavior was not run.
+
+## 2026-12-06 — Step 3A request identity
+
+**Solo tester setup.** Start a fresh two-client Test Match with network emulation. While both Players are alive and the Ball is moving, run `workspace:SetAttribute("StrikeFixtureOverlap", true)` in the Studio **Server** Command Bar. The fixture places the Players 5 studs apart on opposite sides of midcourt, seeds a nearly still Ball between them, and schedules their normal client Strike sends 80 ms apart. Leave both clients idle, including when their windows are unfocused. Look for `[StrikeFixture] Overlap scheduled`. A client should log the peer's applied Strike with a positive pending count, then clear it on its own answer. Network jitter can change which request reaches the server first. If the trace has no overlap, rerun the command during a live rally.
+
+Two-client Studio Test Matches now start with shared Court bounds, collision disabled on the Territory barriers, and reflecting panels. Both Players can walk through midcourt, and the Ball can keep ricocheting between attempts. Set `TestMatch.StrikeOverlapPractice = false` in WallDefenseConfig to restore standard Test Match rules on restart. The overlap command also prepares its current Court for shared movement and reflection and clears queued Wall damage and goals.
+
+A deterministic Lune run exercised the client message/input/render handlers and the server request handler and reply service with tracing disabled and simulated players and transport. Both players used request 1. Receiving the peer's Strike changed the local course and played feedback once while the local request stayed pending. The local acceptance then retired that request without repeating the predicted effect. Duplicate deliveries had no further effect. A locally out-of-range swing followed by acceptance played the hit once. Snapshotless rejection and timeout each retired the entry and triggered rate-limited Sync recovery.
+
+On the server the two senders' first requests each reached the Court once. A repeated ID produced no additional Court call or reply. Two rapid cooldown rejections produced a private Correct and then a private StrikeResult, each naming its request and reason. A burst through request 50 stopped receiving replies at the admission limit.
+
+**Two-client Studio capture with network emulation.** Both clients received Player1's accepted predicted request 5. Player2's request 1 was locally out of range and accepted by the server. Both clients applied its broadcast. Player2 clicked 13 ms after applying Player1's Strike, so this pair did not overlap. Player1 request 6 and Player2 request 2 each received their own private Correct with reason OutOfRange.
+
+**Scheduled live overlap passed.** Both Players predicted request 1 and the server accepted both. The clicks were 70 ms apart, at 1796538542.138 and 1796538542.208. Player2 applied Player1’s Strike at 1796538542.438 with one local prediction pending. Player2’s own acceptance arrived 48 ms later and cleared the pending count. Both clients then observed repeated Bounce events. This also verified wall reflection. Manual midcourt traversal was not captured.
+
+## 2026-12-06 — Step 2B client cursor checks
+
+A deterministic Lune run drove the client controller's message, render, and strike callbacks with the production Ball simulation and a simulated clock. At 30, 60, and 120 FPS, straight flight and a ricochet stayed within 0.001 stud of the analytic position with tracing both enabled and disabled. A Bounce delivered 125 ms after contact advanced a 40 studs/s Ball by 5 studs. A render, predicted Strike, and second render at that instant added zero travel.
+
+A 1.2 s client stall advanced the cursor by 0.5 s on its first callback. Another callback at the same instant consumed zero time, and two later frames reached the target. Additional checks covered future timestamps, a geometry change, a replayed Miss, Stop, and a Sync clearing pending prediction.
+
+**Two-client Studio check passed with network emulation.** Both client logs show outgoing latency/jitter of 55/30 ms with 0.50% loss and incoming latency/jitter of 45/20 ms with 0.40% loss. Both clients received a Bounce at `StateTime=1796536835.906` in epoch 78, sent at `1796536835.930`. Their cursors matched their respective receipt times at the trace's millisecond precision, 157 and 170 ms after contact.
+
+Player2 predicted requests 11–13 at their recorded click times and the server accepted all three at receipt ages of 152, 136, and 153 ms. The cursor matched receipt time for each authoritative Strike. Player2 measured presentation corrections of 2.347, 1.517, and 2.669 studs. Request 11 had 1.454 studs of equal-time raw error. Requests 12 and 13 reported `GeometryChanged` and omitted raw error. For those two requests, the server sampled 16 and 18 ms earlier on the Court clock despite using the full requested rewind. Player1 measured peer presentation corrections of 15.939, 14.521, and 31.348 studs. This verifies the live cursor targets. The corrections in this sample still vary with the course and the viewer, so it does not establish a change in typical correction size from the earlier 4G capture.
+
 ## 2026-12-06 — Step 2A server timestamp checks
 
 A deterministic Lune run exercised the production Court, Ball simulation, and network service with a controlled clock and two in-process recipients. A Ball starting half a stud from contact at 60 studs/s hit at 8.333 ms. Both recipients got the same contact time even though the heartbeat sent the event at 400 ms. The Court advanced 250 ms, dropped 150 ms, and sent one fresh Sync per recipient after the bounce. A later ordinary heartbeat preserved its fractional tick and sent no reset. The run also checked the original-click boundary on either side of processing the stall, a subsequent accepted Strike, a replayed Miss earlier than its Strike endpoint, Correct, Stop, and the geometry-only WallBroken. Timestamps were available with tracing disabled.

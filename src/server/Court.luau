@@ -34,6 +34,7 @@ local Module = {}
 Module.__index = Module
 
 local lastTraceEpoch = 0
+local lastCourtId = 0
 
 local function nextTraceEpoch(): number
 	lastTraceEpoch += 1
@@ -136,10 +137,12 @@ export type BallSnapshot = {
 export type Court = typeof(setmetatable(
 	{} :: {
 		Model: Model,
+		-- Unique on this server, so a request made for a replaced Court is recognized
+		Id: number,
 		-- Position and velocity, in Court space, of each launch
 		BallLaunched: Signal.Signal<Vector2, Vector2, StrikeTrace.StateStamp?, number>,
 		-- Position and new velocity, in Court space, of each accepted strike
-		BallStruck: Signal.Signal<Vector2, Vector2, StrikeTrace.StateStamp?, StrikeTrace.Origin?, number>,
+		BallStruck: Signal.Signal<Vector2, Vector2, StrikeTrace.StateStamp?, CourtBallMessage.Origin?, number>,
 		BallEvent: Signal.Signal<BallSimulation.Event, StrikeTrace.StateStamp?, number>,
 		-- Where the ball came to rest because the Court was stopped (see Stop)
 		BallStopped: Signal.Signal<Vector2, StrikeTrace.StateStamp?, number>,
@@ -158,6 +161,7 @@ export type Court = typeof(setmetatable(
 		_Polygon: BallSimulation.Polygon,
 		-- The Polygon's corners: the whole Court
 		_Corners: { Vector2 },
+		_UseSharedBounds: boolean,
 		_PanelParts: { [number]: { { BasePart } }? },
 		_PanelBase: { [BasePart]: PanelBase? },
 		-- The lowering still running, if any
@@ -187,6 +191,10 @@ export type Court = typeof(setmetatable(
 		_Accumulator: number,
 		-- Real time the simulation skipped because a frame was too long to catch up
 		_DroppedSeconds: number,
+		-- Advances whenever the Ball's timeline is replaced (see _AdvanceGeneration)
+		_Generation: number,
+		-- The Court clock when the current generation began; no rewind reaches before it
+		_GenerationClock: number,
 		_TraceEpoch: number,
 		_TraceGeometryVersion: number,
 		-- Oldest first
@@ -281,12 +289,14 @@ local function newCourt(model: Model, geometry: Geometry): Court
 	end
 
 	local trove = Trove.new()
+	lastCourtId += 1
 
 	return setmetatable({
 		Model = model,
+		Id = lastCourtId,
 		BallLaunched = trove:Add(Signal.new() :: Signal.Signal<Vector2, Vector2, StrikeTrace.StateStamp?, number>),
 		BallStruck = trove:Add(
-			Signal.new() :: Signal.Signal<Vector2, Vector2, StrikeTrace.StateStamp?, StrikeTrace.Origin?, number>
+			Signal.new() :: Signal.Signal<Vector2, Vector2, StrikeTrace.StateStamp?, CourtBallMessage.Origin?, number>
 		),
 		BallEvent = trove:Add(Signal.new() :: Signal.Signal<BallSimulation.Event, StrikeTrace.StateStamp?, number>),
 		BallStopped = trove:Add(Signal.new() :: Signal.Signal<Vector2, StrikeTrace.StateStamp?, number>),
@@ -297,6 +307,7 @@ local function newCourt(model: Model, geometry: Geometry): Court
 		GoalCommitted = trove:Add(Signal.new() :: Signal.Signal<TerritoryId, number, Player?>),
 		_Polygon = geometry.Polygon,
 		_Corners = getCorners(geometry.Polygon),
+		_UseSharedBounds = false,
 		_PanelParts = geometry.PanelParts,
 		_PanelBase = {},
 		_PanelTweens = {},
@@ -319,6 +330,8 @@ local function newCourt(model: Model, geometry: Geometry): Court
 		_LastClockResetAt = nil,
 		_Accumulator = 0,
 		_DroppedSeconds = 0,
+		_Generation = 1,
+		_GenerationClock = 0,
 		_TraceEpoch = nextTraceEpoch(),
 		_TraceGeometryVersion = 0,
 		_PendingHits = {},
@@ -568,8 +581,25 @@ function Module.GetTraceStamp(self: Court, stateClock: number?): StrikeTrace.Sta
 	}
 end
 
--- Used for explicit state changes outside the current ball's timeline.
-function Module._ResetTraceEpoch(self: Court)
+--[[
+	The Ball's generation. A Strike request names the generation it was made
+	in, and one made for an earlier generation is refused before it can use
+	the cooldown or rewind into the Ball that replaced the one the Player saw.
+	It stays the same through Bounces, Strikes and a pending Miss, so a save
+	clicked just before a Miss still counts.
+]]
+function Module.GetGeneration(self: Court): number
+	return self._Generation
+end
+
+--[[
+	Starts a new generation for a state change outside the current Ball's
+	timeline: a launch, a Stop, a clock reset, or a test fixture reseeding the
+	Ball. Call it before announcing the new state, so the message carries it.
+]]
+function Module._AdvanceGeneration(self: Court)
+	self._Generation += 1
+	self._GenerationClock = self._Clock
 	self._TraceEpoch = nextTraceEpoch()
 end
 
@@ -640,7 +670,7 @@ function Module.ContainsPositionFor(self: Court, player: Player, worldPosition: 
 
 	local id = self._Owners[player]
 	local territory = if id then self._TerritoryById[id] else nil
-	local corners = if territory then territory.Corners else self._Corners
+	local corners = if territory and not self._UseSharedBounds then territory.Corners else self._Corners
 	return containsPoint(corners, self:ToCourtPosition(worldPosition), marginStuds)
 end
 
@@ -678,7 +708,7 @@ function Module.TryStrike(
 	aim: Vector2,
 	rewindSeconds: number,
 	trace: StrikeTrace.CourtTrace?,
-	origin: StrikeTrace.Origin?,
+	origin: CourtBallMessage.Origin?,
 	clickTime: number?
 ): StrikeResult
 	if trace ~= nil then
@@ -711,8 +741,9 @@ function Module.TryStrike(
 
 	-- Written as not (>=) so a NaN counts as no rewind
 	local rewind = if rewindSeconds >= 0 then math.min(rewindSeconds, WallDefenseConfig.Strike.MaxRewindSeconds) else 0
-	-- The ball was last simulated at the Clock, up to a step before real time
-	local sampleClock = math.min(self._Clock, self._Clock + self._Accumulator - rewind)
+	-- The ball was last simulated at the Clock, up to a step before real time.
+	-- A rewind never reaches the Ball this generation replaced.
+	local sampleClock = math.max(math.min(self._Clock, self._Clock + self._Accumulator - rewind), self._GenerationClock)
 	if trace ~= nil then
 		trace.UsedRewind = rewind
 		trace.SampleClock = sampleClock
@@ -850,7 +881,7 @@ function Module.Stop(self: Court)
 	table.clear(self._PendingHits)
 	self._PendingGoal = nil
 	self:_Record(self._Clock, position, Vector2.zero)
-	self:_ResetTraceEpoch()
+	self:_AdvanceGeneration()
 	self.BallStopped:Fire(position, self:GetTraceStamp(), self._ClockOrigin + self._BallClock)
 end
 
@@ -1028,7 +1059,7 @@ function Module._Launch(self: Court, launchToward: TerritoryId?)
 	self._LastStriker = nil
 	self._LastStrikeClock = nil
 	self:_Record(self._Clock, self._Ball.Position, self._Ball.Velocity)
-	self:_ResetTraceEpoch()
+	self:_AdvanceGeneration()
 	self.BallLaunched:Fire(
 		self._Ball.Position,
 		self._Ball.Velocity,
@@ -1213,6 +1244,7 @@ function Module._OnHeartbeat(self: Court, serverTime: number)
 		self._DroppedSeconds += dropped
 		table.clear(self._History)
 		self:_Record(self._Clock, self._Ball.Position, self._Ball.Velocity)
+		self:_AdvanceGeneration()
 		if StrikeTrace.isEnabled() then
 			StrikeTrace.log(
 				"S",

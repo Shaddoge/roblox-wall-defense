@@ -174,6 +174,8 @@ export type WallDefenseConfig = {
 		Mode: TestMatchMode,
 		-- Players per Match, 2 to 8; it plays on the Arena Layout for that count
 		Players: number,
+		-- Two-player Studio Test Matches use shared bounds and reflecting walls.
+		StrikeOverlapPractice: boolean,
 	},
 	-- The Arena Modes a Wall Defense Match runs as through ArenaService. Not in
 	-- the Mode Vote (ArenaModes.Modes): only the Test Match starts them.
@@ -346,6 +348,7 @@ local Module: WallDefenseConfig = {
 		Enabled = true,
 		Mode = "Breakthrough",
 		Players = 2,
+		StrikeOverlapPractice = true,
 	},
 	-- SpeedUpSeconds stays empty until Speed Tiers replace ArenaService's
 	-- walk-speed reaction, since movement must be the same for everyone.
