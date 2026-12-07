@@ -6,6 +6,8 @@ local TweenService = game:GetService("TweenService")
 
 local Fusion = require(ReplicatedStorage.Packages.fusion)
 
+local AbilityBorder = require(script.Parent.AbilityBorder)
+local AbilityIcon = require(script.Parent.AbilityIcon)
 local AbilityUiConfig = require(script.Parent.AbilityUiConfig)
 
 local Children = Fusion.Children
@@ -27,8 +29,7 @@ export type Definition = {
 	Accent: Color3,
 	Icon: string,
 	ActiveIcon: string,
-	Placeholder: string,
-	ActivePlaceholder: string,
+	Geometry: AbilityIcon.Kind,
 }
 export type Props = {
 	Definition: Definition,
@@ -48,18 +49,15 @@ function Module.new(scope: Fusion.Scope<typeof(Fusion)>, props: Props): AbilityS
 	local definition = props.Definition
 	local state = scope:Value("Unavailable" :: State)
 	local progress = scope:Value(0)
-	local text = scope:Value("")
-	local tint = scope:Computed(function(use)
-		local current = use(state)
-		return if current == "Ready"
-				or current == "Active"
-				or current == "Released"
-				or current == "Pending"
-			then definition.Accent
-			else AbilityUiConfig.Muted
-	end)
 	local image = scope:Computed(function(use)
 		return if use(state) == "Active" and definition.ActiveIcon ~= "" then definition.ActiveIcon else definition.Icon
+	end)
+	local opacity = scope:Computed(function(use)
+		local current = use(state)
+		return if current == "Ready" or current == "Active" or current == "Released" then 0 else 0.6
+	end)
+	local borderColor = scope:Computed(function(use)
+		return if use(state) == "Unavailable" then AbilityUiConfig.Muted else definition.Accent
 	end)
 	local scale = scope:New("UIScale")({ Scale = 1 }) :: UIScale
 	local pulse: Tween? = nil
@@ -94,60 +92,35 @@ function Module.new(scope: Fusion.Scope<typeof(Fusion)>, props: Props): AbilityS
 		end),
 		BackgroundColor3 = AbilityUiConfig.Background,
 		BackgroundTransparency = 0.12,
+		BorderSizePixel = 0,
 		[Children] = {
 			scale,
 			scope:New("UICorner")({
 				CornerRadius = scope:Computed(function(use)
-					return if use(props.Circular) then UDim.new(0.5, 0) else UDim.new(0, 12)
+					return if use(props.Circular) then UDim.new(0.5, 0) else UDim.new(0.15, 0)
 				end),
 			}),
-			scope:New("UIStroke")({ Name = "Accent", Color = tint, Thickness = 2 }),
+			AbilityBorder.new(scope, props.Circular, progress, borderColor),
 			scope:New("ImageLabel")({
 				Name = "Illustration",
 				AnchorPoint = Vector2.new(0.5, 0.5),
-				Position = UDim2.fromScale(0.5, 0.46),
+				Position = UDim2.fromScale(0.5, 0.5),
 				Size = UDim2.fromScale(0.8, 0.8),
 				BackgroundTransparency = 1,
 				Image = image,
-				ImageTransparency = scope:Computed(function(use)
-					return if use(state) == "Ready"
-							or use(state) == "Active"
-							or use(state) == "Released"
-						then 0
-						else 0.6
-				end),
+				ImageTransparency = opacity,
 				ScaleType = Enum.ScaleType.Fit,
 			}),
-			scope:New("TextLabel")({
-				Name = "Placeholder",
-				Size = UDim2.fromScale(1, 0.85),
+			scope:New("Frame")({
+				Name = "GeometricIcon",
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.fromScale(0.5, 0.5),
+				Size = UDim2.fromScale(0.78, 0.78),
 				BackgroundTransparency = 1,
 				Visible = scope:Computed(function(use)
 					return use(image) == ""
 				end),
-				Text = scope:Computed(function(use)
-					return if use(state) == "Active" then definition.ActivePlaceholder else definition.Placeholder
-				end),
-				TextColor3 = tint,
-				TextSize = scope:Computed(function(use)
-					return use(props.Metrics).VisualSize * 0.23
-				end),
-				FontFace = Font.fromEnum(Enum.Font.GothamBold),
-			}),
-			scope:New("Frame")({
-				Name = "ProgressTrack",
-				Position = UDim2.new(0.2, 0, 1, -14),
-				Size = UDim2.new(0.6, 0, 0, 5),
-				BackgroundColor3 = Color3.fromRGB(68, 75, 85),
-				BorderSizePixel = 0,
-				[Children] = scope:New("Frame")({
-					Name = "Progress",
-					Size = scope:Computed(function(use)
-						return UDim2.fromScale(use(progress), 1)
-					end),
-					BackgroundColor3 = definition.Accent,
-					BorderSizePixel = 0,
-				}),
+				[Children] = AbilityIcon.new(scope, definition.Geometry, opacity),
 			}),
 			scope:New("Frame")({
 				Name = "InputBadge",
@@ -215,44 +188,7 @@ function Module.new(scope: Fusion.Scope<typeof(Fusion)>, props: Props): AbilityS
 			return UDim2.fromOffset(metrics.Width, metrics.Height)
 		end),
 		BackgroundTransparency = 1,
-		[Children] = {
-			button,
-			scope:New("TextLabel")({
-				Name = "AbilityName",
-				Position = scope:Computed(function(use)
-					return UDim2.fromOffset(0, use(props.Metrics).TargetSize + 4)
-				end),
-				Size = scope:Computed(function(use)
-					return UDim2.new(1, 0, 0, use(props.Metrics).LineHeight)
-				end),
-				BackgroundTransparency = 1,
-				Text = definition.Name,
-				TextColor3 = AbilityUiConfig.Text,
-				TextStrokeTransparency = 0.2,
-				TextSize = scope:Computed(function(use)
-					return use(props.Metrics).FontSize
-				end),
-				FontFace = Font.fromEnum(Enum.Font.GothamBold),
-			}),
-			scope:New("TextLabel")({
-				Name = "Status",
-				Position = scope:Computed(function(use)
-					local metrics = use(props.Metrics)
-					return UDim2.fromOffset(0, metrics.TargetSize + metrics.LineHeight + 4)
-				end),
-				Size = scope:Computed(function(use)
-					return UDim2.new(1, 0, 0, use(props.Metrics).LineHeight)
-				end),
-				BackgroundTransparency = 1,
-				Text = text,
-				TextColor3 = AbilityUiConfig.Text,
-				TextStrokeTransparency = 0.2,
-				TextSize = scope:Computed(function(use)
-					return use(props.Metrics).FontSize
-				end),
-				FontFace = Font.fromEnum(Enum.Font.GothamMedium),
-			}),
-		},
+		[Children] = button,
 	}) :: Frame
 	local previous: State = "Unavailable"
 	local readyPulsePending = false
@@ -281,7 +217,6 @@ function Module.new(scope: Fusion.Scope<typeof(Fusion)>, props: Props): AbilityS
 			end
 			state:set(status.State)
 			progress:set(math.clamp(status.Progress, 0, 1))
-			text:set(status.Text)
 		end,
 	}
 end

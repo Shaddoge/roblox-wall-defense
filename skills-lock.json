@@ -1,5 +1,19 @@
 {
   "skills": {
+    "roblox-audio": {
+      "commit": "726361be30971bc58076b9fc0d3b71b089c1e54c",
+      "computedHash": "98edd776e9b2ed0cabb8f320850fb514344f252f45771e85b076d58fc504db6e",
+      "skillPath": "skills/roblox-audio/SKILL.md",
+      "source": "EL4CTEO/roblox-skills",
+      "sourceType": "github"
+    },
+    "roblox-characters-animation": {
+      "commit": "726361be30971bc58076b9fc0d3b71b089c1e54c",
+      "computedHash": "c3e4c0a1043b7c44a37374b8be95d2d47fdb7255c3726acd4ef74c8808e996d0",
+      "skillPath": "skills/roblox-characters-animation/SKILL.md",
+      "source": "EL4CTEO/roblox-skills",
+      "sourceType": "github"
+    },
     "roblox-input": {
       "commit": "726361be30971bc58076b9fc0d3b71b089c1e54c",
       "computedHash": "fd071a0bad6dae1edbc66674b5f734ddd531b8eb5aa56e43e32da3063632a3f1",
@@ -25,6 +39,13 @@
       "commit": "726361be30971bc58076b9fc0d3b71b089c1e54c",
       "computedHash": "f04d923a1b66acfc82b9ee8c1dd84b639785136fb1e8ecded51306f88acd665c",
       "skillPath": "skills/roblox-security/SKILL.md",
+      "source": "EL4CTEO/roblox-skills",
+      "sourceType": "github"
+    },
+    "roblox-world-building": {
+      "commit": "726361be30971bc58076b9fc0d3b71b089c1e54c",
+      "computedHash": "46e9b834ae41ee5b6f923e31b81de2978cba98974170fcbf4435e38b22d44f26",
+      "skillPath": "skills/roblox-world-building/SKILL.md",
       "source": "EL4CTEO/roblox-skills",
       "sourceType": "github"
     }

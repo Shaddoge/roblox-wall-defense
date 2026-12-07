@@ -72,8 +72,8 @@ function Module.new(
 		return {
 			VisualSize = style.VisualSize,
 			TargetSize = style.TargetSize,
-			Width = math.max(style.TargetSize, math.ceil(bounds.X) + 8),
-			Height = style.TargetSize + lineHeight * 2 + 8,
+			Width = style.TargetSize,
+			Height = style.TargetSize,
 			LineHeight = lineHeight,
 			FontSize = style.FontSize,
 			BadgeSize = if use(touch) then 0 else math.max(style.BadgeSize, lineHeight),

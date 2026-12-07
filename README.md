@@ -58,14 +58,4 @@ rojo build default.project.json -o roblox-wall-defense.rbxlx
 
 ## Documentation
 
-- [AGENTS.md](AGENTS.md): shared instructions for Claude Code and Codex (`CLAUDE.md` adds only Claude-specific preferences)
-- [docs/game-design.md](docs/game-design.md): vision, modes, inherited lobby and HUD design
-- [docs/gameplay-rules.md](docs/gameplay-rules.md): mechanics, tunable values, acceptance tests, open questions
-- [docs/roadmap.md](docs/roadmap.md): milestones
-- [docs/architecture.md](docs/architecture.md): ownership, boundaries, the mode contract
-- [docs/session-rules.md](docs/session-rules.md): admission, rewards, session rules, acceptance tests
-- [docs/world-models.md](docs/world-models.md): prop and Venue contracts
-- [docs/template-guide.md](docs/template-guide.md): inherited configuration reference
-- [docs/playtest-log.md](docs/playtest-log.md): dated observations
-- [docs/wall-defense-brief.md](docs/wall-defense-brief.md): the original setup and prototype brief, kept for history; the docs above are the source of truth
-- [GLOSSARY.md](GLOSSARY.md): vocabulary
+Start with the [documentation index](docs/index.md) for project decisions, references and workflow. The `docs/` directory is also the project's Obsidian vault; shared documentation uses standard Markdown and relative links.

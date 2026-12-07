@@ -110,7 +110,7 @@ local function updateAbilityHud()
 	end
 	local amount = player:GetAttribute(PlayerAttributes.PowerBurstEnergy)
 	local energy = if typeof(amount) == "number" then amount else 0
-	local canActivate = canActivateBurst()
+	local canShowBurstReady = isInCourt() and strikeContext ~= nil and burstBall ~= nil and isBurstBallMoving
 	local root = getAliveCharacterParts()
 	local cooldown = dashCooldown:GetRemaining()
 	local dashState: AbilitySlot.State = if root == nil
@@ -166,8 +166,8 @@ local function updateAbilityHud()
 	elseif now < burstNoticeUntil then
 		detail = burstNotice
 	elseif energy >= WallDefenseConfig.PowerBurst.EnergyCost then
-		state = if canActivate then "Ready" else "Unavailable"
-		detail = if canActivate then "Ready" elseif not isBurstBallMoving then "Ball resting" else "Move closer"
+		state = if canShowBurstReady then "Ready" else "Unavailable"
+		detail = if canShowBurstReady then "Ready" else "Ball resting"
 	end
 	local nearBall = root ~= nil
 		and burstBall ~= nil

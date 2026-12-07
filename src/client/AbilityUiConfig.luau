@@ -12,16 +12,14 @@ local Module = {
 		Accent = Color3.fromRGB(72, 193, 244),
 		Icon = "",
 		ActiveIcon = "",
-		Placeholder = "DASH",
-		ActivePlaceholder = "DASH",
+		Geometry = "Dash" :: "Dash",
 	},
 	PowerStrike = {
 		Name = "Power Strike",
 		Accent = Color3.fromRGB(255, 194, 65),
 		Icon = "",
 		ActiveIcon = "",
-		Placeholder = "CAP",
-		ActivePlaceholder = "AIM",
+		Geometry = "PowerStrike" :: "PowerStrike",
 	},
 }
 
