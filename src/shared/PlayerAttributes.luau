@@ -17,6 +17,7 @@ local Module = {
 	-- True while the Player's Session has a Court, so the client binds the
 	-- strike and dash controls only then
 	InCourt = "InCourt",
+	PowerBurstEnergy = "PowerBurstEnergy",
 	-- Saved Stats for the player list and profile window; Wins is Solo and
 	-- Team Wins combined
 	Wins = "Wins",

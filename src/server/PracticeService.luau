@@ -26,6 +26,7 @@ local Court = require(script.Parent.Court)
 local CourtRegistry = require(script.Parent.CourtRegistry)
 local MovementGuard = require(script.Parent.MovementGuard)
 local PlayerService = require(script.Parent.PlayerService)
+local PowerBurstEnergy = require(script.Parent.PowerBurstEnergy)
 local QueueService = require(script.Parent.QueueService)
 local Session = require(script.Parent.Session)
 local SessionService = require(script.Parent.SessionService)
@@ -135,6 +136,7 @@ local function startPractice(player: Player, courtTemplate: Model)
 	courtModel.Parent = workspace
 
 	local court = trove:Add(Court.new(courtModel))
+	court.PowerBurstEnergy = trove:Add(PowerBurstEnergy.new(session))
 	local practice: Practice = {
 		Session = session,
 		Court = court,

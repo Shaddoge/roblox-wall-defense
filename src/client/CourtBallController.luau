@@ -832,6 +832,7 @@ local function renderStep(view: View, deltaSeconds: number)
 	ball.Color = if view.Capture then Color3.fromRGB(255, 210, 70) elseif isMissed then MISSED_COLOR else BALL_COLOR
 	ball.Transparency = if isMissed then MISSED_TRANSPARENCY else 0
 	view.Trail.Enabled = not isMissed and view.Capture == nil
+	CourtInputController.setPowerBurstState(view.Capture, ball, view.State.Velocity ~= Vector2.zero)
 
 	local playerPosition, playerCourtPosition = getPlayerCourtPosition(view)
 	if playerPosition == nil or playerCourtPosition == nil then

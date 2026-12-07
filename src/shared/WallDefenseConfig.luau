@@ -101,6 +101,7 @@ export type WallDefenseConfig = {
 	PowerBurst: {
 		HoldSeconds: number,
 		EnergyCost: number,
+		EnergyPerNormalStrike: number,
 	},
 	Dash: {
 		-- The whole dash, from the first push to handing back to walking
@@ -292,6 +293,7 @@ local Module: WallDefenseConfig = {
 	PowerBurst = {
 		HoldSeconds = 1,
 		EnergyCost = 100,
+		EnergyPerNormalStrike = 25,
 	},
 	Dash = {
 		DurationSeconds = 0.3,
@@ -511,6 +513,7 @@ end
 requirePositive(Module.Strike.Radius, "Strike Radius")
 requirePositive(Module.PowerBurst.HoldSeconds, "PowerBurst HoldSeconds")
 requirePositive(Module.PowerBurst.EnergyCost, "PowerBurst EnergyCost")
+requirePositive(Module.PowerBurst.EnergyPerNormalStrike, "PowerBurst EnergyPerNormalStrike")
 requirePositive(Module.Strike.CooldownSeconds, "Strike CooldownSeconds")
 requirePositive(Module.Strike.MaxRewindSeconds, "Strike MaxRewindSeconds")
 requirePositive(Module.Strike.GoalSaveSeconds, "Strike GoalSaveSeconds")

@@ -9,6 +9,8 @@ local WallDefenseConfig = require(ReplicatedStorage.Shared.WallDefenseConfig)
 local ArenaBuilder = require(script.Parent.ArenaBuilder)
 local Court = require(script.Parent.Court)
 local CourtActionGuard = require(script.Parent.CourtActionGuard)
+local PowerBurstEnergy = require(script.Parent.PowerBurstEnergy)
+local Session = require(script.Parent.Session)
 local StrikeReproHarness = require(script.Parent.StrikeReproHarness)
 
 local Module = {}
@@ -20,7 +22,8 @@ function Module.prepare(player: Player)
 	assert(court._Connection ~= nil, "Wait for active play")
 	court:Stop()
 	StrikeReproHarness.seed(player, Vector2.zero, Vector2.new(0.01, 0))
-	player:SetAttribute("PowerBurstFixtureEnergy", WallDefenseConfig.PowerBurst.EnergyCost)
+	local energy = assert(court.PowerBurstEnergy, "The Court has no Energy ledger")
+	energy:FillFixture(player)
 end
 
 function Module.checkRules(): { string }
@@ -192,6 +195,108 @@ function Module.checkRules(): { string }
 		court:Destroy()
 		check(court:GetCapture() == nil, "Destroy discards capture")
 	end)
+	court:Destroy()
+	model:Destroy()
+	assert(ok, tostring(failure))
+	return passed
+end
+
+function Module.checkEnergy(): { string }
+	assert(RunService:IsStudio() and RunService:IsServer(), "Energy fixtures require a Studio server")
+	local players = Players:GetPlayers()
+	assert(#players >= 2, "Run the Energy fixture with two living clients")
+	local owner, outsider = players[1], players[2]
+	local originalAttribute = owner:GetAttribute("PowerBurstEnergy")
+	-- These isolated Sessions never replace the Players' real Session membership.
+	local session = Session.new(-1, { Capacity = 2 })
+	session:_AddParticipant(owner)
+	local energy = PowerBurstEnergy.new(session)
+	local layout = ArenaLayout.generate(WallDefenseConfig.Arena.Layouts[1])
+	local model = ArenaBuilder.build(layout, CFrame.new(0, -1000, 0), workspace)
+	local court = Court.fromLayout(model, layout)
+	court.PowerBurstEnergy = energy
+	court:Start()
+	assert(court._Connection, "Fixture Court did not start"):Disconnect()
+	local passed: { string } = {}
+	local function check(condition: boolean, name: string)
+		assert(condition, name)
+		table.insert(passed, name)
+	end
+	local function seed()
+		court:Stop()
+		court._Ball = { Position = Vector2.zero, Velocity = Vector2.new(40, 0) }
+		court._RelaunchAt = nil
+		court._LastStrikeClock = nil
+		court._ClockOrigin = workspace:GetServerTimeNow() - court._Clock
+		court:_Record(court._Clock, court._Ball.Position, court._Ball.Velocity)
+	end
+	local ok, failure = pcall(function()
+		check(energy:Get(owner) == 0, "Session starts empty")
+		seed()
+		check(
+			court:TryStrike(owner, Vector2.new(100, 100), Vector2.new(1, 0), 0) == "OutOfRange"
+				and energy:Get(owner) == 0,
+			"miss grants no Energy"
+		)
+		for index = 1, 5 do
+			seed()
+			check(court:TryStrike(owner, Vector2.zero, Vector2.new(1, 0), 0) == "Struck", "Normal Strike accepted")
+			check(energy:Get(owner) == math.min(index * 25, 100), "Normal Strike earns 25 up to 100")
+		end
+		energy:AwardNormalStrike(outsider)
+		check(energy:Get(outsider) == 0 and not energy:TrySpend(outsider), "outsider cannot earn or spend")
+		check(court:TryCapture(owner, Vector2.new(100, 100), court:GetCourseId(), function()
+			return energy:TrySpend(owner)
+		end, function()
+			return true
+		end) == "OutOfRange" and energy:Get(owner) == 100, "failed capture keeps full meter")
+		check(court:TryCapture(owner, Vector2.zero, court:GetCourseId(), function()
+			return energy:TrySpend(owner)
+		end, function()
+			return true
+		end) == "Captured" and energy:Get(owner) == 0, "earned Energy funds capture once")
+		local capture = assert(court:GetCapture(), "Fixture capture missing")
+		check(
+			court:TryStrike(
+				owner,
+				Vector2.zero,
+				Vector2.new(1, 0),
+				0,
+				nil,
+				nil,
+				workspace:GetServerTimeNow(),
+				capture.Id
+			)
+					== "Struck"
+				and energy:Get(owner) == 0,
+			"Power release grants no Energy"
+		)
+		check(not energy:TrySpend(owner), "empty meter cannot spend again")
+		energy:AwardNormalStrike(owner)
+		energy:AwardNormalStrike(owner)
+		court:Destroy()
+		court = Court.fromLayout(model, layout)
+		court.PowerBurstEnergy = energy
+		check(court.PowerBurstEnergy:Get(owner) == 50, "replacement Court retains Energy")
+		session:_RemoveParticipant(owner)
+		check(energy:Get(owner) == 0, "leaving clears Energy")
+		energy:AwardNormalStrike(owner)
+		check(not energy:TrySpend(owner), "removed Participant cannot earn or spend")
+		session:_AddParticipant(owner)
+		check(energy:Get(owner) == 0, "rejoining starts empty")
+		energy:AwardNormalStrike(owner)
+		session:Destroy()
+		energy:Destroy()
+		check(energy:Get(owner) == 0 and next(energy._Values) == nil, "Session destruction clears ledger idempotently")
+		energy:AwardNormalStrike(owner)
+		check(not energy:TrySpend(owner), "destroyed ledger cannot earn or spend")
+		check(
+			owner:GetAttribute("PowerBurstEnergy") == originalAttribute,
+			"isolated Session cannot overwrite live meter"
+		)
+	end)
+	energy:Destroy()
+	session:Destroy()
 	court:Destroy()
 	model:Destroy()
 	assert(ok, tostring(failure))

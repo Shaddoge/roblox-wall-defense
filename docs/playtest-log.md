@@ -2,6 +2,68 @@
 
 Newest entry first. Each entry records what was observed, what changed because of it, and the next test. Fun is judged by the developer; record the verdict in their words, not as a claim.
 
+## 2026-12-07: Approved shared ability HUD implemented with placeholders
+
+Replaced the temporary Dash button/Burst card with shared Fusion slots and platform layout. Solo screenshots covered PC, phone, tablet and Xbox presets. Console runtime inspection confirmed 26 px labels and RB/X glyphs; simulated keyboard input can select keyboard layout even under a console preset. Phone circles are 72 px with 88 px targets at Dash (560,166), Power (456,62); tablet targets at (917,559) and (813,455) are also disjoint. Both names fit; touch badges are hidden. No old ability ScreenGuis remained in inspected clients.
+
+E produced one Dash request and zero Strike inputs, with Cooldown then Ready presentation. An isolated final-source two-client Q test accepted Captured then Struck. The owner observed Pending, Active, Released, Charging and exactly one intentional fixture release. The opponent sent zero Strike inputs and never displayed its own Active state. See [retained results](traces/2026-12-07-energy/shared-hud-results.json). A later on-screen check accumulated intervening inputs, so its totals are excluded from click-isolation conclusions. No game-code error was observed; existing ProfileStore/API-access and asset-type warnings remain. Emulation was restored and playtests stopped. Selene, StyLua, Rojo build and diff checks passed.
+
+Assumptions: this is the approved UI-only slice; existing bindings, gameplay, Energy persistence and fixed capture point remain. Native accessibility settings rejected runtime writes, so Largest text and reduced-motion toggles remain manual checks. Physical touch/controller, multi-touch, camera drags, exit transitions and human readability/feel need review on the final HUD. Production artwork, VFX and activation shake are not built. The earlier responsiveness concern remains open.
+
+## 2026-12-07: Human Power Burst feedback, responsiveness unresolved
+
+Developer feedback after trying the prototype: "right now it doesn't feel as responsive". They also noted that the UI needs later improvement, including VFX and camera shake when a Player triggers Burst. This records a responsiveness concern, not acceptance of the feel gate. Activation VFX/shake are future presentation work and are not implemented by this feedback entry.
+
+The user has been asked which phase feels delayed: Q to freeze, Strike during the hold to launch, or both. The existing 60 ms-labelled fixture provides a measured baseline: input to server capture about 150 ms, server capture to client confirmation about 148 ms, total about 299 ms; release input to server decision about 150 ms and to confirmation about 300 ms. Both visual paths intentionally wait for server confirmation in the current prototype. This establishes latency in those paths, but does not yet prove which part explains the human report or whether missing presentation is the main issue. No balance, prediction, VFX or shake code changed. The next diagnostic needs to identify the reported phase before choosing a fix; capture ownership/prediction policy changes require design review.
+
+## 2026-12-07: Activation timing spot check; human playtest opened
+
+Solo Practice was opened for the human timing/aiming gate. Beforehand, an isolated scripted activation at the requested 60 ms each-way/20 ms jitter setting was accepted, followed by a fixture Strike scheduled 0.25 s after capture confirmation. The client recorded activation at 1796579459.125156, capture confirmation at .423813 (about 299 ms later), 0.852 s remaining in the hold, release input at .674545 and release confirmation at .974221. The server accepted Captured then Struck. This is one stationary-Ball fixture result, not a sweep, moving-ball reach test or human response-time measurement.
+
+The zero-labelled setup overlapped ordinary swings and produced no activation; it is excluded. A second successful pair was labelled 150 ms, but the applied network settings were not retained as evidence, so it is excluded from latency conclusions. [Captured timing samples and limitations](traces/2026-12-07-energy/activation-timing.json).
+
+Automatic release/freeze overrides were disabled, the previous network settings restored (55 ms outbound/30 ms jitter/0.5% loss, 60 ms inbound/20 ms jitter/0.4% loss), and ordinary Practice resumed. Solo play is intentionally left running for the developer. They were asked whether the hold gives enough aiming time and whether misses/corrections or controls are unclear, with input device noted. **Human verdict pending.** No balance or gameplay code changed; milestone 0.5 remains open.
+
+## 2026-12-07: Power Burst controls and HUD
+
+**Built and checked.** Fusion Energy/Burst card, Q and gamepad X shortcuts, on-screen activation, pending/refusal feedback and a capture-owner/countdown cue. These tests used the current game place and server-granted fixture Energy, not a human rally. Capture/release remain server-confirmed.
+
+- Final-source two-client trials: Q produced one Captured decision (request 1); an on-screen click under the iPhone preset produced one Captured decision (request 2); gamepad X produced one Captured decision (request 3). `StrikeSent` count stayed 0 across these activation-only trials. Emulated clicks do not establish physical multi-touch behavior.
+- The client recorded Waiting followed by Strike 0.9s through 0.0s and then 0/100; each recorded status fit. The owner's world cue was enabled, attached to the Ball and showed Aim + Strike plus time. The earlier transient charge label between confirmation and the hold was removed by applying the matching confirmed capture to the input HUD immediately.
+- A deliberately unannounced server course change forced StaleContext (request 4). The HUD showed Try again and the server retained 100 Energy. The fixture resynced before subsequent input.
+- A release scheduled too early relative to a separate input tool call was excluded: it was an ordinary Strike before capture. The corrected fixture scheduled release after the HUD confirmed the hold. X then produced Captured (request 6), followed by Struck (request 7) through the existing Strike path. The other client recorded Player1 aiming and 0.9s through 0.3s above the Ball.
+- Initial phone placement overlapped Dash by 12 px. After moving it higher, iPhone 7 (665 by 373 viewport) measured Burst at (481, 71.7), size 164 by 96, with a 19.3 px vertical gap to Dash. iPad (1022 by 766) measured a 78.9 px gap. Xbox (1920 by 1077) showed the platform X glyph, a 240 by 96 card and 26 px status text. Measured status text fit on each preset.
+- Multiplayer screenshot capture returned only a fallback texture and the matrix tool explicitly does not support temporary multiplayer client textures. A solo run then supplied real screenshots for iPhone 7, iPad, 1080p PC and Xbox. Burst was visually inspected as readable and clear of the movement/Dash controls. Other inherited lobby controls visible in Practice were not changed.
+- Leaving the solo Practice Session disabled both PowerBurstHud and PowerBurstHold; exactly one PowerBurstHud instance existed. Emulation settings were restored and all test sessions stopped.
+
+**Remaining.** Human timing and aiming, actual touchscreen/controller input, multi-touch, Largest text, VR and a latency sweep. No balance value changed. Existing ProfileStore/API-access and asset-type warnings appeared; no game-code error was observed in the exercised paths. Fun remains a human review gate.
+
+## 2026-12-07: Energy verified with three Studio clients
+
+Source presence was verified in place 80948354916226 before starting three clients. `PowerBurstReproHarness.checkEnergy()` passed 24 assertions; `checkRules()` passed 37. After an unattended opening Match finished, the fixture stopped the Ball in a fresh active three-Player Match to isolate the scripted checks. Normal Strikes and Power activation/release went through the real client remotes, with the Ball reseeded near the Player before each swing and stopped after accepted Strikes. This checks the server/client path without claiming a human rally.
+
+| Check | Observed result |
+| --- | --- |
+| Four Normal Strikes from Player1 | Four Struck decisions earned 25, 50, 75, 100. The client observed the same attribute sequence. |
+| Capture using earned Energy, manual release | Captured spent the meter to 0. The Power release was Struck at 120 studs/s and left Energy at 0. |
+| Three more Normal Strikes | Player1 earned 25, 50, 75 again. Player2/3 were then seeded to 50/25 through the ledger for distinct retention values. |
+| Eliminate Player3 through ArenaService | Session 13 remained; Court 17 changed to Court 18 (Arena2) through the real Round/intermission lifecycle. The ledger object was identical and survivors kept 75/50. Player3's entry became 0 and the client observed the attribute being cleared. |
+| Eliminate Player2, leave one survivor | Player1 retained 75 with one Participant left and the Court stopped for Results. Player2's entry became 0 and its attribute cleared. |
+| Results end and return to Practice | The old ledger was destroyed and returned 0. Fresh Practice Session 14 published 0. |
+| Next Test Match | Session 17 used a different ledger and published 0. No Energy carried into the new Match. |
+
+[Captured server decisions and lifetime snapshots](traces/2026-12-07-energy/studio-results.json). The proof of Results retention also came from a live server read immediately after the final elimination: one Participant, winner ledger/attribute 75, loser ledger 0, Ball stopped. Client attribute listeners confirmed survivor values and eliminated-player cleanup.
+
+No gameplay source changed during verification. Runtime logs showed existing asset/ProfileStore warnings and ordinary match output, with no game-code error observed in these paths. The inherited network profile was left unchanged; no Energy latency sweep is claimed. Test clients were closed afterward. Human input/UI, packet-loss stress, real disconnects and an eight-client native lifecycle remain further checks; the separate local mode test covers eight-to-one ledger ownership.
+
+## 2026-12-07: Energy ledger local checks; Studio integration pending
+
+**Full-Match follow-up.** The developer confirmed that unspent Energy lasts through the entire Match until the last survivor wins. A second temporary Lune harness loaded the actual Wall Defense mode, LastStanding and Energy sources, with Session, engine, geometry, Court and other service boundaries simulated. It drove the real mode callbacks through 8-to-2 Court replacement and the final 2-to-1 LastStanding decision. Survivors retained 75 or 50 Energy throughout; only eliminated Participants cleared. The winner retained 75 through Results, cleared it on leaving and started a new Session empty. All 48 additional lifecycle assertions passed (64 including the ledger checks). This establishes the local ownership contract, not live Studio behavior; no gameplay change was necessary.
+
+The actual `PowerBurstEnergy` source passed 16 checks through a temporary Lune harness with engine services, Session events, attributes and Trove mocked at the boundary. It verified 0-to-100 earning in 25-point steps, the cap, spend once, ignoring a forged display attribute, rejecting outsiders, leave/rejoin resets, Studio fixture fill, teardown and protecting a newer Session's display from old cleanup. These are ledger checks, not live multiplayer evidence.
+
+The connected edit place (80948354916226) lacked `PowerBurstEnergy` and the Court award call, so no playtest was started against stale code. Rojo was started for this checkout on localhost:34872; the user was asked to reconnect the plugin. Studio verification remains pending: `PowerBurstReproHarness.checkEnergy()` and `.checkRules()`, real remote earning/spending, client attribute replication, 3-to-2 contraction retention, transfer from Practice to a new Match, and exit/disconnect cleanup. No fun verdict or human input test was made.
+
 ## 2026-12-06: Power Burst capture/release slice
 
 **Scope.** Scripted Studio tests only, with two clients in the current game place (80948354916226). Live Energy earning and controls are not built. `PowerBurstReproHarness.checkRules()` runs on an isolated temporary Court; `.prepare(player)` seeds a real network trial. The existing Strike overlap practice config was enabled. Fixture Energy was granted on the server. No human feel verdict is claimed.

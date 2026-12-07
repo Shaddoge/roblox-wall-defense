@@ -31,7 +31,6 @@
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local RunService = game:GetService("RunService")
 
 local Signal = require(ReplicatedStorage.Packages.signal)
 
@@ -218,17 +217,8 @@ local function judgeStrike(
 	local result: string
 	if action == "Capture" then
 		result = court:TryCapture(player, strikerPosition, context.CourseId :: number, function()
-			-- Until Energy earning is built, only the server's Studio fixture grants it.
-			if not RunService:IsStudio() then
-				return false
-			end
-			local energy = player:GetAttribute("PowerBurstFixtureEnergy")
-			local cost = WallDefenseConfig.PowerBurst.EnergyCost
-			if typeof(energy) ~= "number" or energy ~= energy or energy == math.huge or energy < cost then
-				return false
-			end
-			player:SetAttribute("PowerBurstFixtureEnergy", energy - cost)
-			return true
+			local energy = court.PowerBurstEnergy
+			return energy ~= nil and energy:TrySpend(player)
 		end, function()
 			return CourtActionGuard.getCourt(player) == court
 		end, origin)

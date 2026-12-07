@@ -1,0 +1,85 @@
+{
+  "date": "2026-12-07",
+  "placeId": 80948354916226,
+  "scope": "Shared HUD two-client regression; Q activation, one fixture Strike after confirmed Active state.",
+  "server": [
+    {
+      "Id": 1,
+      "Player": "Player1",
+      "Reason": "Captured"
+    },
+    {
+      "Id": 2,
+      "Player": "Player1",
+      "Reason": "Struck"
+    }
+  ],
+  "owner": {
+    "NormalInputs": 1,
+    "States": [
+      {
+        "State": "Pending",
+        "Slot": "PowerStrike"
+      },
+      {
+        "State": "Active",
+        "Slot": "PowerStrike"
+      },
+      {
+        "State": "Released",
+        "Slot": "PowerStrike"
+      },
+      {
+        "State": "Charging",
+        "Slot": "PowerStrike"
+      }
+    ]
+  },
+  "opponent": {
+    "NormalInputs": 0,
+    "States": [
+      {
+        "State": "Unavailable",
+        "Slot": "PowerStrike"
+      },
+      {
+        "State": "Charging",
+        "Slot": "PowerStrike"
+      }
+    ]
+  },
+  "touchTargets": {
+    "phone": {
+      "dash": {
+        "x": 560,
+        "y": 166,
+        "width": 88,
+        "height": 88
+      },
+      "power": {
+        "x": 456,
+        "y": 62,
+        "width": 88,
+        "height": 88
+      },
+      "separate": true
+    },
+    "tablet": {
+      "dash": {
+        "x": 917,
+        "y": 559
+      },
+      "power": {
+        "x": 813,
+        "y": 455
+      },
+      "targetSize": 88,
+      "separate": true
+    }
+  },
+  "limits": [
+    "Largest text and reduced-motion settings are read-only to the scripted runtime; native toggles remain manual checks.",
+    "Physical touchscreen/controller and multi-touch not verified.",
+    "Icons are native text placeholders; final artwork is not imported."
+  ]
+}

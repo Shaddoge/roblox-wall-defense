@@ -1,0 +1,94 @@
+{
+  "date": "2026-12-07",
+  "placeId": 80948354916226,
+  "clients": 3,
+  "scope": "Scripted Studio Energy verification. Ball seeded near Player1; held after accepted strikes. Eliminations invoked through ArenaService.eliminate. Player2/3 balances seeded through the ledger.",
+  "AfterContraction": {
+    "Court": 18,
+    "SameSession": true,
+    "Model": "Arena2",
+    "P2": 50,
+    "SameLedger": true,
+    "P3": 0,
+    "P1": 75
+  },
+  "Earning": [
+    {
+      "Speed": 78,
+      "Id": 1,
+      "Energy": 25,
+      "Reason": "Struck"
+    },
+    {
+      "Speed": 78,
+      "Id": 2,
+      "Energy": 50,
+      "Reason": "Struck"
+    },
+    {
+      "Speed": 78,
+      "Id": 3,
+      "Energy": 75,
+      "Reason": "Struck"
+    },
+    {
+      "Speed": 84,
+      "Id": 4,
+      "Energy": 100,
+      "Reason": "Struck"
+    },
+    {
+      "Speed": 0,
+      "Id": 5,
+      "Energy": 0,
+      "Reason": "Captured"
+    },
+    {
+      "Speed": 120,
+      "Id": 6,
+      "Energy": 0,
+      "Reason": "Struck"
+    },
+    {
+      "Speed": 84,
+      "Id": 7,
+      "Energy": 25,
+      "Reason": "Struck"
+    },
+    {
+      "Speed": 84,
+      "Id": 8,
+      "Energy": 50,
+      "Reason": "Struck"
+    },
+    {
+      "Speed": 84,
+      "Id": 9,
+      "Energy": 75,
+      "Reason": "Struck"
+    }
+  ],
+  "BeforeContraction": {
+    "Court": 17,
+    "P2": 50,
+    "P3": 25,
+    "Session": 13,
+    "P1": 75
+  },
+  "Exit": {
+    "OldLedger": 0,
+    "Attribute": 0,
+    "Destroyed": true
+  },
+  "FreshPractice": {
+    "Energy": 0,
+    "Session": 14,
+    "Attribute": 0
+  },
+  "FreshMatch": {
+    "Energy": 0,
+    "Attribute": 0,
+    "DifferentLedger": true,
+    "Session": 17
+  }
+}

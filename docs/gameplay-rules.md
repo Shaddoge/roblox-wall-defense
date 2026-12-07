@@ -20,6 +20,7 @@ The server owns the ball's trajectory, wall damage and elimination. A client onl
 | --- | --- | --- | --- |
 | Strike | M1 | RT | Tap a world point |
 | Dash | E | RB | Dedicated button, bottom right |
+| Power Burst (HUD: Power Strike) | Q or Power Strike slot | X or Power Strike slot | Circular Power Strike button above and inward from Dash |
 | Parry (**Experimental**, not built) | R | LT | None yet |
 
 - **Proposed:** PC and touch aim the strike with the pointer, but never by raycasting the world, so a part behind the character cannot block the aim. The camera ray is intersected with the horizontal plane through the character, and the strike goes from the character toward that point. A ray that never reaches the plane, such as a cursor above the horizon, uses its own flat direction instead. A controller strikes along the flattened camera direction.
@@ -358,7 +359,7 @@ Not built, and not in 0.2. Raise the base speed by 5 studs/s every 10 seconds wi
 
 ## Future: Power Strike and Power Burst (2026-12-06, for 0.5, the parry milestone)
 
-The speed calculation and the approved Studio capture/release slice are built: `Ball.PowerStrikeSpeedMultiplier` (2.25), `BallSpeedTiers.speeds().PowerStrike`, and `BallSimulation.powerStrikeSpeed`. Power Burst can be triggered through Studio fixtures, followed by the existing manual Strike to release. Live activation, Energy earning, player-facing controls and local Power prediction remain unimplemented. See the [capture implementation record](architecture.md#capture-slice-implementation-record-2026-12-06).
+Power Strike speed, capture/release, Session-owned Energy and the activation HUD/controls are built. Four accepted Normal Strikes fill Energy from 0 to 100. Capture spends the full meter through the authoritative ledger. Press Q, gamepad X or the Burst button when Ready, then use the existing Strike input after confirmation to release. Capture and release remain server-confirmed, with no local Power prediction. Scripted Studio tests verified earning/spend, survivor persistence through contraction, winner retention through Results and the control path. See the [capture record](architecture.md#capture-slice-implementation-record-2026-12-06), [Energy record](architecture.md#power-burst-energy-05-step-4-2026-12-07) and [control results](playtest-log.md#2026-12-07-power-burst-controls-and-hud). Human feel remains untested.
 
 **Power Strike speed (Reserved, Experimental).** `PowerStrikeSpeed = min(EffectiveBase * 2.25, EffectiveMax)`, 50% above a Normal Strike (1.5). Like a Normal Strike it ignores the incoming speed, so it never compounds. It does not raise Wall damage and is never unblockable: an opponent can return it, and a Normal Strike returned onto it drops the Ball to the Normal Strike speed, a Power Strike to the Power Strike speed. Neutral wall reflections keep the current speed. The aim rules (the 1v1 forward constraint) apply unchanged; no friction or angle-based momentum. It scales with the Speed Tier (above) with no second timer or second multiplier. The pure helper beside `BallSimulation.strikeSpeed` is built. The capture prototype releases at the Tier effective on server acceptance, without release rewind or local Power prediction; shared prediction and historical Tier handling remain future work.
 
@@ -372,16 +373,16 @@ The speed calculation and the approved Studio capture/release slice are built: `
 
 Example at Tier 0: launch 40, Normal 60, Normal 60, Power 90, neutral bounce 90, Normal 60, neutral bounce 60.
 
-**Power Burst (Idea, tentative name, inspired by Omega Strikers' Core Flip).** Players gain Energy through play; a full meter allows a Power Burst. Used within an interaction range of the Ball, it stops the Ball and gives that Player a brief exclusive window to aim; their next manual Strike launches it at Power Strike speed, and opponents can intercept and return it. Wall damage is unchanged. Activation range, Energy gain, control duration, cooldown and expiry are **Open** and need a separate design and playtest. Not to be built before then: the Energy meter, activation, temporary possession, extra controls and empowered-strike networking.
+**Power Burst (Experimental, tentative name, inspired by Omega Strikers' Core Flip).** Players gain Energy through Normal Strikes; a full meter allows a Power Burst. In range, it stops the Ball and gives that Player a brief exclusive window to aim; their next manual Strike launches it at Power Strike speed, and opponents can intercept and return it. Wall damage is unchanged. The approved prototype below is built; its tuning still needs a human playtest.
 
 ### Power Burst activation proposal (0.5 step 2, 2026-12-06, pending approval)
 
-Approved for implementation on 2026-12-06; values remain experimental. The capture/release slice is built in Studio with a full-meter fixture. Energy earning and the player control follow separately. No parry or mobile aiming redesign is included. The section title retains its original anchor for existing links.
+Approved for implementation on 2026-12-06; values remain experimental. Capture/release, Energy earning and player controls are built with scripted Studio verification. Human feel remains untested. No parry or mobile aiming redesign is included. The section title retains its original anchor for existing links.
 
 | Setting | Proposed starting rule |
 | --- | --- |
 | Energy | 0 to 100; start a Match at 0; each accepted Normal Strike grants 25, capped at 100. Misses, rejected requests and Power releases grant nothing. No passive gain or gain from damage. |
-| Energy lifetime | Survivors keep Energy across Round/Layout changes; leaving the Match or starting another resets it. Solo Practice uses its own session-local meter. |
+| Energy lifetime | Confirmed by the developer, 2026-12-07: unspent Energy persists for each survivor for the entire Match until LastStanding decides the winner, including all Round endings, intermissions and Layout contractions. Spending still consumes it. Eliminated/departing Players lose their Energy; the winner retains it through Results until leaving. Starting another Match resets it. Solo Practice uses its own session-local meter. |
 | Cost | Spend 100 only when capture succeeds. A refusal costs nothing; an accepted capture is not refunded on expiry or cancellation. |
 | Activation | A living, eligible Participant with full Energy requests capture of the moving Ball in their current Court and generation. No capture during launch telegraph, a pending goal/miss, Results or intermission. |
 | Range | Same as Normal Strike: 6 studs plus the existing bounded server tolerance (currently 4). Check against the current server Ball and a validated character-position claim. No extra capture reach or rewind. |

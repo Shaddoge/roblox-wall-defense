@@ -1,0 +1,40 @@
+{
+  "date": "2026-12-07",
+  "placeId": 80948354916226,
+  "scope": "Solo Studio scripted activation and release spot checks. Ball seeded near Player; release scheduled 0.25 s after confirmed capture.",
+  "limitations": [
+    "The zero-labelled trial overlapped ordinary swings and did not activate; excluded.",
+    "The 150ms-labelled trial succeeded but applied network settings were not retained as evidence; excluded from latency conclusions.",
+    "One isolated 60ms-labelled trial succeeded; this is not a latency sweep or human feel verdict."
+  ],
+  "trials": [
+    {
+      "Profile": "zero",
+      "Complete": false
+    },
+    {
+      "AckAt": 1796579459.423813,
+      "Complete": true,
+      "ReleaseConfirmedAt": 1796579459.974221,
+      "Profile": "60ms",
+      "Outcome": "Struck",
+      "InputAt": 1796579459.125156,
+      "ServerStartedAt": 1796579459.275493,
+      "ReleaseId": 19,
+      "AvailableHold": 0.851679801940918,
+      "ReleaseInputAt": 1796579459.674545
+    },
+    {
+      "AckAt": 1796579473.306644,
+      "Complete": true,
+      "ReleaseConfirmedAt": 1796579473.840872,
+      "Profile": "150ms",
+      "Outcome": "Struck",
+      "InputAt": 1796579473.006744,
+      "ServerStartedAt": 1796579473.156915,
+      "ReleaseId": 21,
+      "AvailableHold": 0.8502709865570068,
+      "ReleaseInputAt": 1796579473.557695
+    }
+  ]
+}

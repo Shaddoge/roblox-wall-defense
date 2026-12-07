@@ -28,6 +28,7 @@ local CourtRegistry = require(script.Parent.Parent.CourtRegistry)
 local DefenseRules = require(script.Parent.Parent.DefenseRules)
 local MovementGuard = require(script.Parent.Parent.MovementGuard)
 local PacingLog = require(script.Parent.Parent.PacingLog)
+local PowerBurstEnergy = require(script.Parent.Parent.PowerBurstEnergy)
 local LastStanding = require(script.Parent.LastStanding)
 local ModeTypes = require(script.Parent.ModeTypes)
 
@@ -73,6 +74,7 @@ function Module.new(context: ModeTypes.MatchContext): ModeTypes.ModeRules
 	local session = context.Session
 	local lastStanding = LastStanding.new(context)
 	local trove = Trove.new()
+	local energy = trove:Add(PowerBurstEnergy.new(session))
 	local random = Random.new()
 	-- Nil unless Studio diagnostics are on
 	local pacing = PacingLog.new(`Match {session.Id}`)
@@ -125,6 +127,7 @@ function Module.new(context: ModeTypes.MatchContext): ModeTypes.ModeRules
 			SeatColors = seatColors,
 		}))
 		local newCourt = arena:Add(Court.fromLayout(model, layout))
+		newCourt.PowerBurstEnergy = energy
 		arenaTrove = arena
 		if pacing ~= nil then
 			arena:Connect(newCourt.BallStruck, function()

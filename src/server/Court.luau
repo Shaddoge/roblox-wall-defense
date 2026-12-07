@@ -31,6 +31,7 @@ local CourtBallMessage = require(ReplicatedStorage.Shared.CourtBallMessage)
 local StrikeAim = require(ReplicatedStorage.Shared.StrikeAim)
 local StrikeTrace = require(ReplicatedStorage.Shared.StrikeTrace)
 local WallDefenseConfig = require(ReplicatedStorage.Shared.WallDefenseConfig)
+local PowerBurstEnergy = require(script.Parent.PowerBurstEnergy)
 
 local Module = {}
 Module.__index = Module
@@ -159,6 +160,7 @@ export type BallSnapshot = {
 export type Court = typeof(setmetatable(
 	{} :: {
 		Model: Model,
+		PowerBurstEnergy: PowerBurstEnergy.PowerBurstEnergy?,
 		-- Unique on this server, so a request made for a replaced Court is recognized
 		Id: number,
 		-- Position and velocity, in Court space, of each launch
@@ -1124,6 +1126,10 @@ function Module.TryStrike(
 
 	self._Ball = ball
 	self._BallClock = self._Clock
+	local energy = self.PowerBurstEnergy
+	if energy ~= nil then
+		energy:AwardNormalStrike(striker)
+	end
 	-- Clients are sent the ball just after the strike and simulate it forward,
 	-- so the bounces inside the window need no message of their own
 	self.BallStruck:Fire(
@@ -1329,6 +1335,7 @@ function Module.Destroy(self: Court)
 	end
 
 	self._IsDestroyed = true
+	self.PowerBurstEnergy = nil
 	self._Capture = nil
 	for _, tween in self._PanelTweens do
 		tween:Cancel()
