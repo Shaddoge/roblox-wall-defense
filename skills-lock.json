@@ -1,0 +1,33 @@
+{
+  "skills": {
+    "roblox-input": {
+      "commit": "726361be30971bc58076b9fc0d3b71b089c1e54c",
+      "computedHash": "fd071a0bad6dae1edbc66674b5f734ddd531b8eb5aa56e43e32da3063632a3f1",
+      "skillPath": "skills/roblox-input/SKILL.md",
+      "source": "EL4CTEO/roblox-skills",
+      "sourceType": "github"
+    },
+    "roblox-networking": {
+      "commit": "6550b6b4c36390b759b4a9ee04783a343c5883e2",
+      "computedHash": "fcf9d54eea295cb3dfb0297c5daf4e95952e5cc37abfce48938755bbe8808aaf",
+      "skillPath": "skills/roblox/roblox-networking/SKILL.md",
+      "source": "luumenlabs/luau-skills",
+      "sourceType": "github"
+    },
+    "roblox-physics": {
+      "commit": "726361be30971bc58076b9fc0d3b71b089c1e54c",
+      "computedHash": "6dfdc3731e7801b1185c5b00f2eb979a77c8f1f720165f1640ceca71371def27",
+      "skillPath": "skills/roblox-physics/SKILL.md",
+      "source": "EL4CTEO/roblox-skills",
+      "sourceType": "github"
+    },
+    "roblox-security": {
+      "commit": "726361be30971bc58076b9fc0d3b71b089c1e54c",
+      "computedHash": "f04d923a1b66acfc82b9ee8c1dd84b639785136fb1e8ecded51306f88acd665c",
+      "skillPath": "skills/roblox-security/SKILL.md",
+      "source": "EL4CTEO/roblox-skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
