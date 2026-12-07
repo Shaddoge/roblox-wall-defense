@@ -6,6 +6,8 @@ Wreck Ball follows a graybox-first, art-later approach with **Dynamic Toon Arcad
 
 ## Approved visual identity
 
+The [Art Bible](art-bible.md) records the approved character/equipment and floating-platform direction, the canonical Figma library and reference status. It preserves the distinction between approved direction, conceptual diagrams and finished production assets.
+
 Colorful, competitive and energetic arcade action: bold silhouettes, thick dark outlines, two-tone or three-tone cel shading, clear action poses and directional motion. Keep forms readable on PC, console and mobile. Apply this language to characters, the Power Paddle, the Energy Ball, HUD icons, powerups, strike/Dash/Power Strike effects, wall and elimination effects, future cosmetics and promotional art.
 
 - The ball must remain easy to track against the arena and through action effects. Use a bright energy core and distinct trail language for normal, fast, captured and empowered states; pair color with shape or motion cues. These are visual mappings of existing state, not new mechanics.

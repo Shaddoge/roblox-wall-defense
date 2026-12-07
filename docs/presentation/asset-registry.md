@@ -19,3 +19,26 @@ Intended and verified published owner of both icons: Laro Land (Community/group 
 Verification: both existing HUD ImageLabels reported `IsLoaded = true` in a solo Studio client. Screenshots were inspected on iPhone 7, iPad Pro M5 (13in), HD 1080 and Xbox presets: artwork fits, transparent backgrounds render, and existing dimming/borders remain. `ActiveIcon` stays empty to reuse each illustration. Device simulation was restored; physical-device input, Largest text, reduced-motion review and the full ability-state sweep remain unrun in this asset-only check. No experience publication or gameplay change was made.
 
 Add records as needed. Mark verified placeholders, approved production assets and retired assets explicitly. Do not use TBD as a runtime asset ID.
+
+## Art Bible reference pack v2
+
+Canonical library and approval boundaries: [Art Bible](art-bible.md). All files below are developer-supplied reference pack copies under `assets/references/`, visually inspected locally and imported into the existing Figma file on 2026-12-07. SHA-256 comparisons verified byte-identical copies; no existing assets were overwritten or deleted. Dimensions were read from the actual PNG files.
+
+These are reference-library assets, with **no new Roblox runtime IDs**. Source authorship/license is not independently verified. Intended project publishing identity is Laro Land; the external Volley Bomb screenshot remains third-party inspiration and is not Laro Land-owned artwork.
+
+| Reference | Verified pixels | Status / use |
+| --- | --- | --- |
+| [Arcade Ace](../../assets/references/characters/wb_ref_arcade_ace_concept.png) | 1254 × 1254 | Approved character direction; paddle/ball superseded; final turnaround pending |
+| [Palette](../../assets/references/style/wb_ref_palette.png) | 2400 × 1480 | Approved color direction; separate team/ability semantics |
+| [Equipment](../../assets/references/equipment/wb_ref_equipment_concepts.png) | 2400 × 1480 | Concept schematic; approved direction, provisional dimensions |
+| [Normal Strike study](../../assets/references/vfx/wb_ref_strike_prototype.png) | 1254 × 1254 | Character/action/VFX reference only; old equipment; not final icon |
+| [Dash prototype](../../assets/references/vfx/wb_ref_dash_prototype.png) | 256 × 256 | Character/action/VFX reference only in this library; older character |
+| [Power Strike prototype](../../assets/references/vfx/wb_ref_power_strike_prototype.png) | 256 × 256 | Character/action/VFX reference only in this library; old equipment/character |
+| [VFX shapes](../../assets/references/vfx/wb_ref_vfx_shape_studies.png) | 2400 × 1470 | Concept diagram; no final textures or motion |
+| [Floating Energy Platform](../../assets/references/environment/wb_ref_floating_energy_platform.png) | 794 × 555 | Primary environment styling; original diagram screenshot, not final materials |
+| [Three-platform perspective](../../assets/references/environment/wb_ref_three_platform_world_layout.png) | 812 × 777 | Spatial concept; not to scale; sightlines/elevation untested |
+| [Volley Bomb](../../assets/references/environment/ext_ref_volley_bomb_world_layout.png) | 2048 × 1138 | External screenshot; spatial organization only, no copying/runtime use |
+| [Retractable wall](../../assets/references/environment/wb_ref_retractable_wall_states.png) | 1032 × 946 | Separate wall-state study; illustrative 2-HP example; actual mode rules authoritative |
+| [Laro Land emblem](../../assets/references/branding/shared_ref_laro_land_emblem.png) | 1024 × 1024 | Approved studio emblem reference; developer supplied |
+
+The source pack at `assets/art_bible_reference/` is a handoff, not a second maintained reference library. Canonical project paths are the links above. Supplied `wb_ref_` and `shared_ref_` names follow the reference category. The supplied `ext_ref_volley_bomb_world_layout.png` name is retained as an explicit provenance exception for this external screenshot; it does not establish a new game namespace. Historical UI screenshots and the combined platform/wall diagram were omitted from this import without deleting unrelated repository assets.

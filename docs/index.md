@@ -19,6 +19,7 @@ Project navigation for the `docs/` Obsidian vault, also readable on GitHub and i
 
 ## Presentation
 
+- [Wreck Ball Art Bible](presentation/art-bible.md)
 - [Art Production Policy](presentation/art-production-policy.md)
 - [UI Style Guide](presentation/ui-style-guide.md)
 - [Animation Direction](presentation/animation-direction.md)

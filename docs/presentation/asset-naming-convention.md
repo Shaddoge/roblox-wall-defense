@@ -21,6 +21,7 @@ Assign each future game a distinct namespace before producing its assets. Commun
 
 | Prefix | Asset category |
 | --- | --- |
+| `ref` | Reference artwork and concept studies; separate from runtime exports |
 | `icon` | UI icons |
 | `img` | General UI images |
 | `tex` | Surface textures |

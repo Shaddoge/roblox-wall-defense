@@ -16,3 +16,6 @@ sourcemap.json
 # Local Obsidian settings
 /docs/.obsidian/
 /docs/.trash/
+
+# Local import pack; approved copies live in assets/references/
+/assets/art_bible_reference/
