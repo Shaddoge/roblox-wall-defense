@@ -2,6 +2,14 @@
 
 Newest entry first. Each entry records what was observed, what changed because of it, and the next test. Fun is judged by the developer; record the verdict in their words, not as a claim.
 
+## 2026-12-07 — Laro Land ability icon uploads and rendering
+
+With explicit developer approval, official Studio MCP uploaded `wb_icon_ability_dash` (Image `122382183638822`) and `wb_icon_ability_power_strike` (Image `85898092760801`). Operation and asset reads verified creator group `967944501`, exact names, Image type and Approved moderation (Power Strike was initially Reviewing). Local PNG bytes were preserved. See the [asset registry](presentation/asset-registry.md).
+
+Only the two `AbilityUiConfig.Icon` strings changed in game source. Rojo readback verified them in place `130614782331682` before a solo playtest. Both real Fusion HUD ImageLabels reported IsLoaded true. Screenshots were visually inspected on iPhone 7, iPad Pro M5 (13in), HD 1080 and Xbox presets: both illustrations fit, transparent backgrounds render, and existing dimming/borders/layout remain. This is an image rendering check, not an ability/input regression or human usability verdict. Full state sweep, Largest text, reduced motion and physical touch/controller input remain pending.
+
+Playtest stopped and device simulation restored to default. Runtime logs showed existing ProfileStore/API-access and unrelated asset `203785492` warnings; no new icon load error was observed. StyLua, Rojo scratch build and whitespace checks passed; Selene could not fetch its Roblox API dump. No gameplay, experience publication, permission, dependency or roadmap changes; no commit or push.
+
 ## 2026-12-07: Approved shared ability HUD implemented with placeholders
 
 Replaced the temporary Dash button/Burst card with shared Fusion slots and platform layout. Solo screenshots covered PC, phone, tablet and Xbox presets. Console runtime inspection confirmed 26 px labels and RB/X glyphs; simulated keyboard input can select keyboard layout even under a console preset. Phone circles are 72 px with 88 px targets at Dash (560,166), Power (456,62); tablet targets at (917,559) and (813,455) are also disjoint. Both names fit; touch badges are hidden. No old ability ScreenGuis remained in inspected clients.

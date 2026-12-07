@@ -49,7 +49,7 @@ Use zero-padded numeric suffixes for interchangeable variations, for example `wb
 | `assets/presentation/icons/wb_icon_ability_dash.png` | `wb_icon_ability_dash` |
 | `assets/presentation/icons/wb_icon_ability_power_strike.png` | `wb_icon_ability_power_strike` |
 
-These are byte-preserving renames of the existing prototype exports. Their verified 256 x 256 dimensions, alpha channels and artwork are retained. They have no recorded Roblox image IDs; naming approval does not authorize upload or integration.
+These are byte-preserving renames of the existing prototype exports. Their verified 256 x 256 dimensions, alpha channels and artwork are retained. Their current Roblox image IDs and publication status are recorded in the [asset registry](asset-registry.md); naming approval alone does not authorize upload or integration.
 
 ## Responsibilities and migration
 

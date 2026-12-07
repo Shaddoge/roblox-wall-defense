@@ -10,14 +10,14 @@ local Module = {
 	Dash = {
 		Name = "Dash",
 		Accent = Color3.fromRGB(72, 193, 244),
-		Icon = "",
+		Icon = "rbxassetid://122382183638822",
 		ActiveIcon = "",
 		Geometry = "Dash" :: "Dash",
 	},
 	PowerStrike = {
 		Name = "Power Strike",
 		Accent = Color3.fromRGB(255, 194, 65),
-		Icon = "",
+		Icon = "rbxassetid://85898092760801",
 		ActiveIcon = "",
 		Geometry = "PowerStrike" :: "PowerStrike",
 	},

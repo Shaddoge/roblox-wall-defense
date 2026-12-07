@@ -154,19 +154,21 @@ The repository's `docs/` directory is the Obsidian vault. Start with [the docume
 
 ### Figma (optional)
 
-Figma is an optional visual design and prototyping tool, not a required development dependency.
+Figma remains optional for approved visual reference sheets, design systems, UI layouts and promotional concepts. Repository documentation remains authoritative for approved technical and gameplay decisions.
 
 - Do not require Figma designs before implementing UI.
-- Use Figma MCP only when the developer supplies a relevant design link or explicitly requests Figma integration.
-- Respect Starter plan limitations and avoid unnecessary MCP calls.
+- Use the [official remote Figma MCP](https://mcp.figma.com/mcp), configured for Codex and Claude Code, when the developer supplies a relevant design link or explicitly requests Figma work.
+- Respect Starter plan rate limits. Retrieve only task-relevant frames and avoid redundant calls across agents.
+- Prefer locally stored approved reference images when sufficient. Store approved reference images under `assets/references/`, following the [asset naming convention](docs/presentation/asset-naming-convention.md).
 - Screenshots, reference images, written specifications and existing design documentation are valid UI design inputs.
 - Load game-ui-design for general UI work.
-- Load figma-to-roblox only when translating supplied Figma designs.
+- Load figma-to-roblox when translating approved Figma designs into Roblox UI.
+- Use official Figma authoring skills when relevant and available; keep shared rules here rather than duplicating instructions or skills for each agent.
 - Translate approved designs into existing Fusion components and Roblox UI primitives.
 - Do not introduce React, Tailwind, Vide, Charm or web frameworks based on Figma output.
 - Distinguish design annotations from actual visible gameplay UI.
 - Validate responsive layouts, safe areas, input modes and runtime states in Roblox Studio.
-- Do not modify approved external designs without developer approval.
+- Do not create, modify or delete Figma designs without developer approval.
 
 ### Animation
 

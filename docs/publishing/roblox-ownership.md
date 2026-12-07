@@ -2,6 +2,23 @@
 
 Verified on 2026-12-07 (Asia/Manila). The developer published a new copy directly under Laro Land and retained the original personal experience as a backup. This report does not authorize further publishing or asset uploads. Presentation policy, naming, resolution and individual inventory remain in their respective [documents](../index.md).
 
+## Current result: approved uploads and HUD integration
+
+The developer explicitly approved these two uploads and integration. On retry, the official Studio MCP accepted the existing files in their original directory; no allowlist bypass, relocation or alternate authentication was used. Assets API upload operations completed:
+
+| Cloud name | Image ID | Operation ID | Verified creator / moderation |
+| --- | --- | --- | --- |
+| `wb_icon_ability_dash` | `122382183638822` | `2047192f-cc74-42d2-9706-ff573de0736a` | Group `967944501` / Approved |
+| `wb_icon_ability_power_strike` | `85898092760801` | `87954f2b-8320-4f96-bb69-c06a6cf55834` | Group `967944501` / Approved (initially Reviewing) |
+
+Both are directly uploaded Image assets, so their IDs are image content IDs rather than Decal wrapper IDs. GET asset reads verified the names, type, group creator and Approved moderation state. Requests specified expected price 0. The local PNGs were unchanged and their preflight hashes still matched. `AbilityUiConfig` now points to the two IDs; `ActiveIcon` remains empty to reuse the art across states. Rojo source readback confirmed both IDs arrived in the new place before playtesting.
+
+Both existing Fusion HUD ImageLabels reported `IsLoaded = true`; screenshots were visually inspected on iPhone 7, iPad Pro M5 (13in), HD 1080 and Xbox presets. Images fit, transparency works, and existing dimming, borders and layout remain. The full state sweep, Largest text, reduced-motion and physical-device input checks were not run. Studio playtest stopped and device simulation restored to default. Runtime logs contained the existing ProfileStore/API-access and unrelated asset `203785492` warnings; no new icon load error was observed. StyLua and Rojo scratch build passed; Selene was attempted but API-dump retrieval failed. Git whitespace check passed.
+
+The [registry](../presentation/asset-registry.md) owns the final asset records. Gameplay, architecture, roadmap progress and local artwork are unchanged. No experience publication, permission change, commit or push occurred. The experience still requires a separate publishing approval before these local source changes reach a published place.
+
+Earlier audit and preflight findings below are retained as history, including the resolved upload-folder rejection. They do not describe current upload readiness; this result supersedes them.
+
 ## Verified publishing context
 
 | Item | Verified value | Evidence |
@@ -102,10 +119,16 @@ Restoration and synchronization completed on 2026-12-07 with developer approval 
 
 Local discovery paths and full mirrored-directory contents were verified; Claude's live skill picker was not exercised from Codex. No existing skill, plugin or junction was removed. Documentation links and whitespace checks passed. No gameplay checks were needed for this documentation/discovery-only change.
 
-## Remaining blockers before upload approval
+## Historical upload preflight and resolved folder blocker
 
-1. Confirm the exact icon export directory is approved in the new experience's MCP Permissions and the uploader has the required Laro Land asset-management role.
-2. Resolve private inventory duplicate checking, including any matching images/decals and thumbnails; record verified reusable IDs in the registry.
-3. Obtain explicit approval for the specific remaining uploads under the standardized cloud names. Then verify moderation, image content IDs, actual HUD loading and device readability before calling integration complete.
+### Final preflight, 2026-12-07
 
-Experience ownership, both MCP connections and the two asset scopes are verified. Rojo live connection confirmation remains pending separately. No asset upload, further experience publication, permission change, production data operation, dependency installation, commit, push or milestone advancement was performed.
+This update supersedes the earlier unresolved readiness findings above. The developer confirmed the exact `assets/presentation/icons` directory is approved in Studio MCP upload folders, confirmed their Laro Land Owner role, and manually inspected Laro Land's private Images and Decals inventory with neither ability icon present. Folder approval, role and duplicate clearance are developer-confirmed evidence, not independently read from the Dashboard by the agent. Rojo's connected project panel was observed at `localhost:34872` during the subsequent read-only UI check.
+
+Live official Studio discovery and execution again confirmed creator `Group/967944501`, universe `10782084230`, place `130614782331682`. Separate harmless GET requests carrying `asset:read` and `asset:write` each returned 200 with Open Cloud group `groups/967944501`. A combined request including `universe:read` was refused because that additional scope is not granted; it is not needed for the successful asset-scope probes, and no permission expansion was requested.
+
+Both local PNGs were rechecked as 256 x 256, 32-bit alpha images with transparent corners. Their SHA-256 values still match the table above; file sizes are 57,879 bytes (Dash) and 83,292 bytes (Power Strike). The proposed cloud names are exactly `wb_icon_ability_dash` and `wb_icon_ability_power_strike`, owned by Laro Land through the verified experience context.
+
+The developer subsequently explicitly approved both named uploads and Fusion HUD integration. The first official `open_cloud_invoke` multipart POST for `wb_icon_ability_dash`, asset type Image, creator group `967944501`, expected price 0, was rejected by the local upload-folder gate: the exact PNG path was reported outside approved upload directories. No asset ID or operation was returned. The Power Strike upload was not attempted after this rejection, and no alternate upload path or file relocation was used.
+
+The remaining blocker is saving/confirming `C:/Users/Adriel/Desktop/RobloxDev/Personal/roblox-wall-defense/assets/presentation/icons` in the connected game's Assistant Settings > MCP Permissions > Open Cloud upload directories. Earlier manual confirmation did not establish that the official tool's effective allowlist accepted the file. Existing approval continues to cover these two uploads and integration; no new upload approval is required when this gate is corrected. Afterward verify the returned asset creator and ImageLabel-compatible image IDs, update the registry, configure the existing Fusion HUD and verify rendering in Studio. Moderation and actual runtime loading remain post-upload checks. No successful asset upload, HUD integration, further experience publication, permission change, production data operation, dependency installation, commit, push or milestone advancement was performed.
