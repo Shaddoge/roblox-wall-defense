@@ -36,7 +36,7 @@ These are reference-library assets, with **no new Roblox runtime IDs**. Source a
 | --- | --- | --- |
 | [Arcade Ace](../../assets/references/characters/wb_ref_arcade_ace_concept.png) | 1254 × 1254 | Approved character direction; paddle/ball superseded; final turnaround pending |
 | [Palette](../../assets/references/style/wb_ref_palette.png) | 2400 × 1480 | Approved color direction; separate team/ability semantics |
-| [Equipment](../../assets/references/equipment/wb_ref_equipment_concepts.png) | 2400 × 1480 | Concept schematic; approved direction, provisional dimensions |
+| [Original equipment concept](../../assets/references/equipment/wb_ref_equipment_concepts.png) | 2400 × 1480 | Primary approved design reference for the Extended Arcade Striker and Energy Ball. Dimensions remain provisional. |
 | [Normal Strike study](../../assets/references/vfx/wb_ref_strike_prototype.png) | 1254 × 1254 | Character/action/VFX reference only; old equipment; not final icon |
 | [Dash prototype](../../assets/references/vfx/wb_ref_dash_prototype.png) | 256 × 256 | Character/action/VFX reference only in this library; older character |
 | [Power Strike prototype](../../assets/references/vfx/wb_ref_power_strike_prototype.png) | 256 × 256 | Character/action/VFX reference only in this library; old equipment/character |
@@ -48,3 +48,7 @@ These are reference-library assets, with **no new Roblox runtime IDs**. Source a
 | [Laro Land emblem](../../assets/references/branding/shared_ref_laro_land_emblem.png) | 1024 × 1024 | Approved studio emblem reference; developer supplied |
 
 The source pack at `assets/art_bible_reference/` is a handoff, not a second maintained reference library. Canonical project paths are the links above. Supplied `wb_ref_` and `shared_ref_` names follow the reference category. The supplied `ext_ref_volley_bomb_world_layout.png` name is retained as an explicit provenance exception for this external screenshot; it does not establish a new game namespace. Historical UI screenshots and the combined platform/wall diagram were omitted from this import without deleting unrelated repository assets.
+
+### Supplementary Striker turnaround
+
+The developer-supplied generated [Striker turnaround](../../assets/references/equipment/wb_ref_equipment_striker.png) is a verified 1536 × 1024 PNG and is approved for supplementary construction and presentation reference. The [Art Bible](art-bible.md#character-and-equipment-direction) resolves differences in silhouette, dimensions, colors and budget. The sheet is local reference art with no Roblox asset ID.

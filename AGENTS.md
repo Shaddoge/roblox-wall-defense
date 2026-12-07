@@ -108,6 +108,13 @@ Performance:
 Toolchain:
 - rojo-workflow: Rojo, Studio synchronization and package workflows.
 
+Asset production:
+- roblox-low-poly-arcade: Blender modeling, review and export of custom stylized game geometry.
+- roblox-toon-vfx: Gameplay effect design, reusable textures/mesh layers and visual timing; use the existing world-building, performance and prediction skills for implementation.
+- External Blender/VFX skills: load only task-relevant, reviewed entries; installation requires approval. See the [selective skill review](docs/presentation/art-production-policy.md#external-skill-review-2026-12-07).
+
+For asset work, read `roblox-low-poly-arcade` or `roblox-toon-vfx` first; they remain the primary project-specific artistic guidance. The six installed `blender-*` skills are unmodified upstream technical references; `roclicks-vfx-reference` is a local reference-only adaptation. Apply the [installation overrides and discovery checks](docs/presentation/art-production-policy.md#installed-skills-and-project-overrides) before following their workflows. Keep all seven canonical directories and Claude mirrors synchronized; updates require reviewed, pinned revisions and approval.
+
 ### Multiplayer simulation rules
 
 Normal Strike, Power Strike, Dash and ball interactions are latency-sensitive mechanics.
@@ -171,6 +178,10 @@ Figma remains optional for approved visual reference sheets, design systems, UI 
 - Distinguish design annotations from actual visible gameplay UI.
 - Validate responsive layouts, safe areas, input modes and runtime states in Roblox Studio.
 - Do not create, modify or delete Figma designs without developer approval.
+
+### Blender MCP
+
+Before Blender scene work, modeling or export, read the [Blender and MCP workflow](docs/presentation/art-production-policy.md#blender-and-mcp-workflow). It defines optional Blender use, native Roblox tool preferences, local-only MCP with telemetry disabled, single-agent scene editing, export verification and approval gates. CLAUDE.md inherits these shared rules.
 
 ### Animation
 
@@ -259,6 +270,8 @@ Animation, VFX, audio and camera feedback are presentation systems, not authorit
 ### Skill discovery
 
 The geometric presentation skill is canonical at `.agents/skills/roblox-geometric-presentation/SKILL.md` and mirrored for Claude at `.claude/skills/roblox-geometric-presentation/SKILL.md`, following the prediction skill convention. Synchronize the entire skill directory, including references, when changing either custom skill. Avoid duplicate discoverable entries; verify plugin contents before removing project supplements.
+
+The same canonical/mirror convention applies to `roblox-low-poly-arcade` and `roblox-toon-vfx`. Read their `SKILL.md` under `.agents/skills/` for Codex or `.claude/skills/` for Claude; synchronize each entire directory when updating it.
 
 ### Asset resolution and export
 
