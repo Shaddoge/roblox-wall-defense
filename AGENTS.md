@@ -156,10 +156,12 @@ The repository's `docs/` directory is the Obsidian vault. Start with [the docume
 
 Figma remains optional for approved visual reference sheets, design systems, UI layouts and promotional concepts. Repository documentation remains authoritative for approved technical and gameplay decisions.
 
-- Do not require Figma designs before implementing UI.
-- Use the [official remote Figma MCP](https://mcp.figma.com/mcp), configured for Codex and Claude Code, when the developer supplies a relevant design link or explicitly requests Figma work.
-- Respect Starter plan rate limits. Retrieve only task-relevant frames and avoid redundant calls across agents.
-- Prefer locally stored approved reference images when sufficient. Store approved reference images under `assets/references/`, following the [asset naming convention](docs/presentation/asset-naming-convention.md).
+- Use repository documentation and approved local artwork as the primary references for routine development. Both Codex and Claude must be able to develop Wreck Ball without an active Figma connection; do not require Figma access before implementing UI or other approved work.
+- Reserve the [official remote Figma MCP](https://mcp.figma.com/mcp), configured for Codex and Claude Code, for tasks that specifically require live design inspection or editing. A Figma link alone does not require a live call when local references are sufficient.
+- Respect Starter plan rate limits. Retrieve only task-relevant frames and avoid redundant calls across agents. After a rate-limit response, stop the affected Figma work rather than repeatedly retrying; continue independent documentation and development work.
+- Preserve the existing Figma Art Bible. Record pending Figma updates and their actual completion status in the [Art Bible documentation](docs/presentation/art-bible.md); do not claim pending updates are complete or create duplicate design files as a workaround.
+- Save approved visual references under `assets/references/`, following the [asset naming convention](docs/presentation/asset-naming-convention.md). Keep `docs/presentation/` synchronized with approved design decisions, reference paths and approval status.
+- Do not install alternative MCP servers or request additional credentials to bypass Figma limits.
 - Screenshots, reference images, written specifications and existing design documentation are valid UI design inputs.
 - Load game-ui-design for general UI work.
 - Load figma-to-roblox when translating approved Figma designs into Roblox UI.

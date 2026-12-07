@@ -6,6 +6,8 @@ This is a reference library, not production artwork or a replacement for [gamepl
 
 ## Status and source hierarchy
 
+Routine development uses this repository's approved documentation and artwork under `assets/references/` as primary references for both Codex and Claude. Live Figma access is optional and reserved for work that specifically needs live inspection or editing. Preserve the existing Figma file while rate-limited; do not retry repeatedly or use alternative MCP servers/credentials to bypass the limit. Keep approved decisions and reference status current here while continuing independent work.
+
 - **Approved direction:** Dynamic Toon Arcade, Arcade Ace character identity, Extended Arcade Striker and single-band Energy Ball direction, three distinct floating platforms and the supplied studio emblem.
 - **Concept diagrams:** equipment geometry, VFX shapes, platform materials/arrangement and wall-state examples. Approval of a direction does not finalize diagram dimensions, materials or production assets.
 - **Prototype illustrations:** action, character and VFX references only in this library. Dash and Power Strike remain separately approved runtime prototype icons in the [UI style guide](ui-style-guide.md); that does not make them canonical character masters.
@@ -40,13 +42,27 @@ Paint styles satisfy the requested reusable color foundation; no color variable 
 
 ## Character and equipment direction
 
-**Arcade Ace** is the signature promotional/illustrative athlete, not a restriction on player avatars: spiky chestnut hair, yellow Roblox-style skin, two trailing headband ribbons, athletic jacket with white sleeve stripes, white undershirt, navy pants with white side stripes, navy fingerless gloves and chunky sneakers. Red/Blue variants keep identical facial features, hair, proportions and clothing silhouette. Only appropriate jacket, headband and equipment accents change team color.
+**Arcade Ace** is the canonical UI and promotional illustration character only (latest developer clarification, 2026-12-07). Players retain their own R15 Roblox avatars; consistent gameplay animations, equipment, VFX and audio provide visual identity across those avatars, as described in [animation direction](animation-direction.md). Arcade Ace's illustration identity is spiky chestnut hair, yellow Roblox-style skin, two trailing headband ribbons, athletic jacket with white sleeve stripes, white undershirt, navy pants with white side stripes, navy fingerless gloves and chunky sneakers. Red/Blue variants keep identical facial features, hair, proportions and clothing silhouette. Only appropriate jacket, headband and equipment accents change team color.
 
 The headband illustration supplies character direction only: its paddle and ball are superseded by the equipment schematic. Full-body front, side, rear, three-quarter, expressions, outfit/hair details and team comparison remain pending. So do consistent idle, strike, Dash, Power Strike and victory pose sheets.
+
+The [turnaround brief](arcade-ace-turnaround-brief.md) records the reviewed first master-sheet scope and review criteria. Artwork remains pending; review of the brief is not additional production authorization.
 
 **Extended Arcade Striker:** elongated octagonal paddle head, warm ivory face, royal blue housing, cyan chevron and navy grip; corresponding Red promotional variant. Provisional dimensions: total 3.5 studs, head 2.3 × 1.4, thickness 0.25, handle 1.2. Later compare 3.0/3.5/4.0 with R15 grip and animation. Do not adjust strike validation for visual reach. Orthographic, perspective, grip and R15 scale masters are pending.
 
 **Energy Ball:** ivory spherical shell, one prominent band; cool gray neutral, cyan standard energized, gold empowered presentation. Preserve the physical silhouette and actual gameplay states. Final geometry/trail reference sheets are pending.
+
+## Power Strike animation correction (2026-12-07)
+
+The developer-supplied animation patch/key-pose sheet supersedes any reference implying Capture, Hold and Release each need a separate authored animation. Power Strike needs only **Activate** (`wb_anim_power_strike_activate`) and **Strike** (`wb_anim_power_strike_strike`). The primary action poses are Normal Strike, Dash, Power Strike Activate and Power Strike Strike. The brief stopped-ball panel illustrates gameplay/VFX state, not a separate major animation. Existing concept and prototype references remain contextual, not finalized production assets or approved turnarounds.
+
+Activation gives immediate character/gold-orange feedback regardless of Ball range. In valid range, the Ball stops briefly with orange energizing VFX and no directional trail. The player may manually strike using existing empowered speed/aim rules, or let the opportunity expire: restore the previous travel direction at configured effective base speed, clear energy and resume normal presentation, with no swing/contact effect. Activation never auto-strikes. The [gameplay clarification](../gameplay-rules.md#power-strike-clarification-2026-12-07), [animation library](animation-direction.md#core-authored-animation-library) and [VFX states](vfx-direction.md#power-strike) own the details.
+
+Source review found proximity-gated activation, saved incoming speed on expiry and server-confirmed capture/release. These remain separate implementation work; no gameplay/configuration changes are made by this patch.
+
+The developer supplied [the corrected key-pose sheet](../../assets/references/animation/wb_ref_animation_arcade_ace_concept.png), verified as a 1491 × 1055 PNG. Retain that supplied filename rather than creating a duplicate under the suggested `wb_ref_animation_key_poses.png` name. The appearance views are illustrative, not finalized turnarounds; the old action illustration at left does not supersede the approved equipment schematic.
+
+**Pending Figma update — rate-limited:** the official MCP accepted the text corrections, core animation list and pending-import note, which were visually checked. It then returned the Starter-plan tool-call limit when preparing the supplied PNG for import. No image node or upload was completed. `whoami` still confirmed the Starter plan, View seat and Admin role. The existing pending-import note in Figma still says the local file is unavailable; this paragraph supersedes that stale status. On a future task specifically requiring live Figma editing, after access is available, replace that note and import the existing local PNG into section 04 without creating a duplicate file or deleting older contextual references. This remains pending, does not block repository-based development, and is not a reason to poll or retry the rate-limited service.
 
 ## Environment direction
 

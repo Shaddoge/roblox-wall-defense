@@ -22,6 +22,12 @@ Add records as needed. Mark verified placeholders, approved production assets an
 
 ## Art Bible reference pack v2
 
+### Subsequent animation correction reference
+
+[wb_ref_animation_arcade_ace_concept.png](../../assets/references/animation/wb_ref_animation_arcade_ace_concept.png): developer-supplied PNG, verified 1491 × 1055, 2,200,969 bytes. SHA-256: `e4de8e8e4cf59c3e3b73d9691e15713cec4ddce18136be8033feaad9c264cb97`. Supplied file retained unchanged; author/license not independently verified; no Roblox runtime ID. Current animation/key-pose direction: two dedicated Power Strike animations (Activate and Strike), with stopped/energized Ball as gameplay/VFX state. Not production animation or a finalized character turnaround. Supersedes any earlier interpretation requiring separate Capture/Hold/Release authored animations; older contextual references remain preserved. **Figma image import pending due to Starter MCP call limit**; text corrections are saved. See [Art Bible status](art-bible.md#power-strike-animation-correction-2026-12-07).
+
+### Original v2 inventory
+
 Canonical library and approval boundaries: [Art Bible](art-bible.md). All files below are developer-supplied reference pack copies under `assets/references/`, visually inspected locally and imported into the existing Figma file on 2026-12-07. SHA-256 comparisons verified byte-identical copies; no existing assets were overwritten or deleted. Dimensions were read from the actual PNG files.
 
 These are reference-library assets, with **no new Roblox runtime IDs**. Source authorship/license is not independently verified. Intended project publishing identity is Laro Land; the external Volley Bomb screenshot remains third-party inspiration and is not Laro Land-owned artwork.

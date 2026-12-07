@@ -24,7 +24,7 @@ The repository copies preserve the developer-supplied PNGs byte for byte, includ
 
 `AbilitySlot` already fits configured images into ImageLabels and applies state opacity. Its geometric placeholder is explicitly hidden; configuring images later will display them without restoring the geometry. Leave `ActiveIcon` empty to reuse the supplied illustration in active state; the existing progress, border and activation pulse provide state feedback. `AbilityIcon.luau` remains available for future native placeholders, not the approved visual identity. No layout, input, gameplay, network or dependency changes are needed to apply the two image IDs.
 
-The current milestone marker and remaining human playtest gates are unchanged. The existing `canActivateBurst` request guard still checks capture range; changing activation behavior or adding out-of-range attempt feedback is outside this icon update.
+The current milestone marker and remaining human playtest gates are unchanged. The existing `canActivateBurst` request guard still checks capture range. The later [Power Strike clarification](../gameplay-rules.md#power-strike-clarification-2026-12-07) requires immediate activation animation/VFX regardless of proximity; changing the guard and adding that presentation remain separate implementation work. This documentation correction does not alter UI code or configuration.
 
 ## Verification
 

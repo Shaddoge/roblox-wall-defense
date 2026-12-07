@@ -13,11 +13,13 @@ Cyan/blue wedges and streaks or a short Trail aligned with movement. Make direct
 ## Power Strike
 Inspired by the capture-and-release readability of Omega Strikers' Core Flip, adapted to Wreck Ball.
 
-1. Activation: short gold/orange burst, ring or wedges around the player even when the ball is outside strike range. This communicates an attempt, not successful capture.
-2. Successful capture: distinct ball-stopping/containment cue on valid predicted or confirmed contact; not simply the activation cue.
-3. Hold: restrained persistent gold containment ring or highlight while the ball is held, visually distinct from the brief capture burst. No orbiting arrows or implied automatic redirect.
-4. Manual empowered release: stronger paddle starburst or shockwave and a distinct gold/orange projectile trail. Clear when the empowered state ends per actual gameplay rules.
-5. Miss/rejection/reset: remove invalid persistent visuals and follow the existing ability lifecycle. Do not require world-space instructional text as final feedback; replace prototype text only when equivalent readable feedback exists.
+1. Activation: immediate brief orange/gold burst around the player alongside the Activate animation, even outside stopping range. This communicates an attempt, not successful stopping or an automatic strike.
+2. Stopped/energized Ball: orange energy, pulsating rings, inward particles and small stylized lightning accents around the stationary Ball. Keep the approved geometry visible. No directional movement trail while stationary, orbiting arrows or implied automatic redirect. Use an appropriate character ready pose; no separate Capture or Hold authored animation.
+3. Successful manual empowered Strike: large golden crescent, sharp contact starburst and directional empowered Ball trail, visibly stronger than Normal Strike. Play the dedicated Strike animation for this action, not automatically on activation.
+4. Timeout/no Strike: dissipate orange energy and restore normal moving-ball presentation as the Ball resumes its saved direction at configured effective base speed. No character swing or strike-impact effect; no separate Timeout animation.
+5. Miss/rejection/reset: remove invalid persistent visuals and follow the existing lifecycle. Deduplicate prediction/confirmation and do not replay one-shots during resimulation. Do not require world-space instructional text as final feedback; replace prototype text only when equivalent readable feedback exists.
+
+These are clarified targets, not completed effects. [Gameplay rules](../gameplay-rules.md#power-strike-clarification-2026-12-07) own state transitions and configuration; animation timing and markers never determine authoritative outcomes.
 
 ## Arena
 Short wall-hit starbursts/sparks, simple toon fragments or shockwaves and readable elimination bursts are future presentation tasks. Keep their duration and coverage limited so the ball and arena boundaries remain visible. Arena surfaces and decoration remain cleaner than the action. Effects must not alter wall health, arena contraction or collision.
