@@ -5,7 +5,7 @@ assert(game:GetService("RunService"):IsServer() and game:GetService("RunService"
 -- Separate Studio command-bar evaluations share the probe through this table.
 -- selene: allow(global_usage)
 local runtime = _G
-assert(game.PlaceId == 80948354916226 and not runtime.PanelTiming, "Wrong place or probe already installed")
+assert(game.PlaceId == 130614782331682 and not runtime.PanelTiming, "Wrong place or probe already installed")
 local Players = game:GetService("Players")
 local server = game.ServerScriptService.Server
 local shared = game.ReplicatedStorage.Shared

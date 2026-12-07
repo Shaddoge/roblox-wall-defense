@@ -117,9 +117,7 @@ function Module.new(scope: Fusion.Scope<typeof(Fusion)>, props: Props): AbilityS
 				Position = UDim2.fromScale(0.5, 0.5),
 				Size = UDim2.fromScale(0.78, 0.78),
 				BackgroundTransparency = 1,
-				Visible = scope:Computed(function(use)
-					return use(image) == ""
-				end),
+				Visible = false,
 				[Children] = AbilityIcon.new(scope, definition.Geometry, opacity),
 			}),
 			scope:New("Frame")({

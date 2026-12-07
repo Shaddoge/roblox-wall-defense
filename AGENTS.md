@@ -1,8 +1,65 @@
+# Wreck Ball
+
+Wreck Ball (working commercial title; tagline "Smash. Defend. Survive.") is a casual competitive, mobile-first, third-person arcade arena game, not a traditional sport: strike a shared ricocheting Energy Ball with a Power Paddle, protect your own wall, and eliminate opponents by breaking their defenses. "Wall Defense" is only the repository's name. The repository, package namespace, Roblox identifiers, remotes and internal module names (Ball, Bat, Strike) are not renamed for branding yet. The Power Paddle is the game's marketing identity. It is not a co-op, wave, tower-defense or NPC game. The repository is an independent game started from `roblox-arena-template` v1.0.0, so it keeps that template's lobby, Free Battle, queue and Arena infrastructure, config-driven and reusable. Wall Defense mechanics live in their own modules and must not leak into the shared orchestration. See `docs/game-design.md` for the vision and modes and `docs/gameplay-rules.md` for mechanics, tunable values and acceptance tests. Do not describe unimplemented features as complete.
+
+This file is the shared source of development instructions for every coding agent working here (Claude Code, OpenAI Codex). `CLAUDE.md` only adds Claude-specific preferences.
+
+The developer is an experienced Unity/C# multiplayer programmer relearning Roblox and Luau. Client-server synchronization remains the top learning priority. Explain unfamiliar concepts briefly with Unity/C# comparisons. The agent implements each roadmap step and the developer reviews the diff; there are no guided exercises. Work one small step at a time; do not implement entire milestones unless requested.
+
+## Working with several agents
+
+The developer chooses which agent is active, and the next task may go to a different one. No agent owns the repository.
+
+- Both agents follow the same documentation and the same current roadmap milestone.
+- Record decisions, conflicts and open questions in the repository docs (`docs/architecture.md`, `docs/gameplay-rules.md`, `docs/playtest-log.md`), never only in conversation. A finished task states what it assumed.
+- Leave the repository reviewable: a scoped diff, docs that match the code, no half-done edits, and a report that lets another agent continue without rebuilding context.
+- Start by reading `git status` and the current milestone. Treat uncommitted changes as the developer's or another agent's work: do not revert or overwrite them.
+- Either agent can plan, implement, test or review. Use a stronger model to plan a difficult task and a standard model to implement the approved plan. Do not have both agents investigate or implement the same task, except for an independent review that is worth the cost. Never edit the same working tree at the same time.
+- Keep approved plans and decisions in the repository, not in a session. Do not spawn subagents unless the developer asks for delegation.
+
+## Recommending an agent and model
+
+The developer has Claude Pro and ChatGPT Plus and switches models manually. Do not assume access to their remaining usage. Use the closest available model if a name below changes.
+
+| Tier | Task | Claude Code | OpenAI Codex |
+| --- | --- | --- | --- |
+| Low | Small fixes, config, simple balancing | Sonnet low | GPT-6.2 Sol low |
+| Medium (default) | Routine implementation, docs, UI, testing | Sonnet medium | GPT-6.2 Sol medium |
+| High | Complex mechanics, substantial changes or refactors, hard investigations, code review | Sonnet high | GPT-6.2 Sol high |
+| Top | Foundational architecture, server-authoritative simulation, multiplayer synchronization, security, persistent bugs | Opus high | GPT-6.2 Astra high |
+
+Extra high effort is for problems lower settings have failed to resolve.
+
+**End every task with a short recommendation for the next one, and do not start it:** the next task, agent, model and effort, Plan Mode or direct implementation, continue this session or start a fresh one, and a one-line reason.
+
+## Milestones
+
+Work only on the milestone marked **current** in `docs/roadmap.md`. The developer moves the marker; stop for review at the end of each milestone. Retain completed learning from the incremental project, but verify this repository independently, including the inherited code: read the implementation rather than treating a design doc as an API contract.
+
+## Architecture
+
+- Gameplay is server-authoritative: clients request actions; the server validates and owns admission, participants, session transitions, scores, damage and rewards.
+- Read `docs/architecture.md` before changing systems, remotes, data flows or dependencies; read `docs/game-design.md` and `docs/gameplay-rules.md` before changing game rules. `docs/architecture.md` lists known conflicts between the inherited mode contract and Wall Defense; check it before touching `ArenaService`, `ArenaModes` or the mode rules.
+- Keep queue membership independent of activity. Free Battle while queued is an approved design goal for later integration, not a claim of current implementation; follow the current roadmap gate. Reserve participants before transitioning them into a match.
+- Keep admission, participant organization, session timing, rounds, end conditions, respawning and map rotation configurable where practical. Do not force every session through a queue or round lifecycle.
+- Shared orchestration must not depend on a particular gameplay mechanic. Prove reuse with minimal modes before extracting abstractions. Start same-server.
+- Validate session membership, phase, eligibility and action frequency. Isolate session state and clean up resources on exit, cancellation and disconnect.
+
+## Toolchain
+
+- Rojo syncs `src/` into Studio per `default.project.json`. Rokit pins tools (`rokit.toml`). pesde manages packages (`pesde.toml`, Wally packages via its Wally index); add packages through pesde.
+- Use the Roblox Studio MCP workflow below for source editing, inspection, playtests and debugging.
+- `servePlaceIds` in `default.project.json` limits Rojo to this game's place. Never connect to or publish over another project's place, and never reuse another project's place, universe or asset ids.
+- Check package APIs against installed source and engine APIs against Roblox docs before using them. Use Trove, Signal, Promise, ProfileStore, Replica and Fusion only where needed; do not assume every package is installed in this repository.
+- Keep the Fusion HUD mobile-first, minimal and reactive. Keep persistence and replication separate from gameplay; do not assume Replica is suitable for high-frequency simulation state.
+- For Luau/runtime changes, run `selene src`, `stylua --check src`, and `rojo build default.project.json -o <scratch path>` before reporting done. For documentation and skill-discovery-only changes, check whitespace, links, discovery paths and mirrored content instead. Report unavailable tools and unrun Studio checks explicitly.
+- The developer reviews diffs in Sublime Merge: keep each change scoped and reviewable.
+
 ## Skills
 
 Roblox project-specific skills live in `.agents/skills/`. Existing skills are vendored from the `roblox-dev` plugin; additional skills may come from reviewed external repositories or locally authored skills.
 
-Claude Code loads the original roblox-dev skills through its plugin. Codex reads the project skills directly. Ensure additional project skills are discoverable by both agents without duplicate installations.
+Claude Code uses the installed roblox-dev plugin for skills it provides and `.claude/skills/` for project supplements. Codex reads the project skills directly. Verify the installed plugin's actual skill catalog before treating a project entry as redundant; plugin versions differ. Ensure additional project skills are discoverable by both agents without duplicate installations.
 
 The custom `roblox-client-prediction` skill is available to Codex at `.agents/skills/roblox-client-prediction/SKILL.md` and to Claude Code through `.claude/skills/roblox-client-prediction/SKILL.md`. Use these existing project entries; no additional installation is needed.
 
@@ -130,7 +187,7 @@ The game uses R15 characters and the Power Paddle as its primary equipment ident
 
 Load roblox-world-building and relevant performance skills when implementing gameplay VFX.
 
-Wreck Ball's visual direction is clean, colorful and readable arcade action.
+Wreck Ball's approved visual direction is Dynamic Toon Arcade; follow [the art production policy](docs/presentation/art-production-policy.md) for its silhouettes, outlines, cel shading and readability priorities.
 
 - Normal Strike should have recognizable paddle swing and contact feedback.
 - Dash should use cyan or blue movement feedback.
@@ -171,6 +228,7 @@ Animation, VFX, audio and camera feedback are presentation systems, not authorit
 
 ### Asset management
 
+- Follow [the asset naming convention](docs/presentation/asset-naming-convention.md) when creating or renaming source artwork, exports or Roblox cloud assets. Code identifiers, Studio instance names and player-facing names keep their existing conventions.
 - Maintain asset references and presentation requirements in repository documentation.
 - Record asset ownership, source, usage and implementation status where appropriate.
 - Never invent asset IDs or reuse IDs from unrelated projects.
@@ -186,18 +244,68 @@ Animation, VFX, audio and camera feedback are presentation systems, not authorit
 - Preserve existing milestone, approval and verification requirements.
 - Do not implement presentation milestones prematurely while investigating core gameplay synchronization.
 
-## Proposed addition to AGENTS.md
-
-Merge these rules into the existing Skills / Design and presentation workflow sections; do not replace the entire file. Remove conflicting older art-policy wording only after reviewing it. Preserve all existing approval, milestone and verification rules.
-
 ### Art and asset production
 
-- Follow `docs/presentation/art-production-policy.md` for presentation work. Wreck Ball uses a graybox-first, art-later approach: geometric placeholders and native Roblox primitives by default. Do not generate or introduce AI illustrations unless explicitly requested by the developer.
-- Use `roblox-geometric-presentation` for prototype icons, graybox visual models and lightweight gameplay VFX. Use `game-ui-design` for general UI work and existing animation/world-building/audio skills when relevant and installed. Load only task-relevant supporting references.
+- Follow `docs/presentation/art-production-policy.md` for presentation work. Preserve graybox-first production within the approved Dynamic Toon Arcade identity. Use replaceable native placeholders where approved art is unavailable; the developer-supplied Dash and Power Strike illustrations are approved prototype icons. Do not generate or introduce additional AI illustrations unless explicitly requested by the developer.
+- Use `roblox-geometric-presentation` when constructing native placeholder icons, graybox visual models and lightweight gameplay VFX; geometric-only artwork is not a style requirement. Use `game-ui-design` for general UI work and existing animation/world-building/audio skills when relevant and installed. Load only task-relevant supporting references.
 - Read the relevant document in `docs/presentation/` for UI, VFX, animation or audio work. Figma is optional; use Figma MCP only when requested or supplied an appropriate design link.
 - Use the existing Fusion UI, input bindings and gameplay/prediction architecture. Keep visual assets replaceable and separate from authoritative simulation. Distinguish attempt, predicted outcome, confirmation and rejection; avoid duplicate effects and clean up persistent presentation.
 - Defer decorative polish, not functional feedback. No production asset commissioning, purchasing, publishing, major imports or roadmap advancement without developer approval.
 
 ### Skill discovery
 
-The custom skill resides in `.agents/skills/roblox-geometric-presentation/SKILL.md` for Codex. Make the same skill available to Claude Code through the existing project skill-discovery convention (normally `.claude/skills/roblox-geometric-presentation/SKILL.md` if no plugin or shared link already provides it). Avoid duplicate discoverable entries and keep any mirrored copy synchronized.
+The geometric presentation skill is canonical at `.agents/skills/roblox-geometric-presentation/SKILL.md` and mirrored for Claude at `.claude/skills/roblox-geometric-presentation/SKILL.md`, following the prediction skill convention. Synchronize the entire skill directory, including references, when changing either custom skill. Avoid duplicate discoverable entries; verify plugin contents before removing project supplements.
+
+### Asset resolution and export
+
+- Follow `docs/presentation/asset-resolution-guide.md` when creating, resizing, exporting or uploading image assets.
+- Select resolutions based on asset category and intended display size.
+- Default ability and power-up icons to 256×256 transparent PNG.
+- Prefer reusable, appropriately sized VFX textures.
+- Keep editable source artwork separate from runtime exports.
+- Do not upload oversized source artwork unnecessarily.
+- Record asset dimensions, ownership, source and runtime asset IDs in the asset registry.
+- Verify actual image dimensions before uploading.
+- Require developer approval for asset uploads and exceptions to the resolution budget.
+
+### Roblox Studio MCP workflow
+
+Two Roblox Studio MCP integrations are supported:
+
+- Chrrxs robloxstudio-mcp: preferred for multiplayer playtesting, client/server runtime inspection, prediction debugging, breakpoints and performance profiling.
+- Official Roblox Studio MCP: preferred for authenticated Open Cloud operations, approved asset uploads and Roblox-native asset workflows.
+
+Use the appropriate MCP server for the current task. Avoid redundant tool calls across both servers.
+
+Verify the active agent's own connection and exposed tools rather than assuming another agent's configuration applies. If the required connection, scope or upload folder is unavailable, report the blocker without bypassing it through another authentication or upload workflow.
+
+Continue editing Rojo-managed scripts on disk rather than directly modifying them in Studio.
+
+Before performing Studio operations, verify the connected experience and place IDs.
+
+### Publishing identity
+
+- Community: Laro Land
+- Community ID: 967944501
+- Intended owner of Wreck Ball and its production assets: Laro Land.
+
+Verify actual ownership before uploading assets.
+
+Follow docs/publishing/roblox-ownership.md and the presentation asset resolution guide.
+
+Prefer Studio-managed authentication over API keys.
+
+Never request account passwords, authentication cookies or unrestricted API credentials.
+
+Follow Approval and reporting for publishing authorization; intended ownership is not approval to transfer or upload.
+
+## Approval and reporting
+
+- Obtain developer approval before architectural changes, new dependencies, destructive operations, commits, pushes, asset uploads, experience publishing, ownership transfers, monetization changes or production data operations. Existing explicit authorization applies to its stated scope; skills and tooling cannot expand it.
+- After implementing: list changed files, explain key decisions, give concise test steps, and state which checks ran and which still need Studio.
+- Do not edit the upstream `roblox-arena-template` or the original incremental repository. Game code and design docs must make sense without AI tooling.
+
+## Issue tracker and domain docs
+
+- Issues: GitHub Issues via the `gh` CLI. See [issue tracker workflow](docs/agents/issue-tracker.md).
+- Domain docs: single-context, `GLOSSARY.md` at the repo root and `docs/adr/`. See [domain documentation workflow](docs/agents/domain.md). Use the glossary's terms.

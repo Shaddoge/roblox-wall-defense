@@ -25,9 +25,12 @@ Project navigation for the `docs/` Obsidian vault, also readable on GitHub and i
 - [VFX Direction](presentation/vfx-direction.md)
 - [Audio Direction](presentation/audio-direction.md)
 - [Asset Registry](presentation/asset-registry.md)
+- [Laro Land Asset Naming Convention](presentation/asset-naming-convention.md)
 
 ## References and workflow
 
+- [Roblox publishing ownership and upload readiness](publishing/roblox-ownership.md)
+- [Asset Resolution Guide](presentation/asset-resolution-guide.md)
 - [Repository setup and tooling](../README.md)
 - [Shared agent instructions and documentation workflow](../AGENTS.md)
 - [Inherited template configuration](template-guide.md)

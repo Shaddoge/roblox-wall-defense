@@ -2,12 +2,18 @@
 
 # Claude Code specifics
 
-Everything shared (project, architecture, toolchain, approvals, multi-agent rules) is in `AGENTS.md`. Keep this file to Claude-only preferences.
+Follow the shared instructions in `AGENTS.md`; keep this file limited to Claude-specific preferences and skill discovery.
 
-## Skills
+## Skill discovery
 
-The skill rules are in `AGENTS.md` under Skills. Claude Code loads the `roblox-dev` skills from its installed plugin, so the copies in `.agents/skills/` are for Codex. Use installed Matt Pocock skills selectively.
+- Use `roblox-dev` plugin skills when available. Discover project supplements through `.claude/skills/`; do not load their canonical `.agents/skills/` copies a second time.
+- The custom prediction and geometric presentation entries live at `.claude/skills/roblox-client-prediction/SKILL.md` and `.claude/skills/roblox-geometric-presentation/SKILL.md`. Follow the shared synchronization rules in `AGENTS.md`.
+- If a required skill is absent from Claude's catalog, read its canonical project path as a fallback and report the discovery gap. Inspect the installed plugin before classifying local entries as duplicates; do not install duplicates.
 
-## Models and usage
+## Models and context
 
-The model tiers and the end-of-task recommendation are in `AGENTS.md`. Claude Pro usage is limited, so recommend Opus only when the Top tier clearly applies, and implement an approved plan with Sonnet. Use Plan Mode for substantial changes, not minor ones. Do not spawn subagents unless asked.
+Follow the model tiers and end-of-task recommendation in `AGENTS.md`. Claude Pro usage is limited: recommend Opus only for the Top tier, and use Sonnet to implement an approved plan. Use Plan Mode for substantial changes, direct implementation for minor ones.
+
+- Keep Claude's context focused on the current task; use the shared context-efficiency rules in `AGENTS.md`.
+- Do not use auto memory or session summaries to override approved repository instructions.
+- When compacting context, preserve the task, milestone, approval boundaries, modified files, decisions, unresolved blockers and verification results. Preserve uncertainty rather than treating unverified work as complete.

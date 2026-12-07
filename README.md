@@ -15,10 +15,12 @@ Derived from `roblox-arena-template` at tag `v1.0.0` (commit `b657b3475628b6bed7
 | Item | Value |
 | --- | --- |
 | Repository | `roblox-wall-defense` (`https://github.com/Shaddoge/roblox-wall-defense`) |
-| Display name | Wall Defense |
+| Display name | Wreck Ball |
 | Rojo project name | `roblox-wall-defense` |
 | pesde package | `shad/roblox_wall_defense` |
-| Roblox place | `Wall Defense Game`, place id `80948354916226`, universe id `10781100961` (its own; never reuse the template's) |
+| Roblox place | `Wreck Ball`, place id `130614782331682`, universe id `10782084230`; owned by Laro Land (group `967944501`) |
+
+The original personal experience (universe `10781100961`, place `80948354916226`) remains a backup and is excluded from Rojo synchronization. Ownership verification and migration checks are in [publishing ownership](docs/publishing/roblox-ownership.md).
 
 ## Setup
 
@@ -38,7 +40,7 @@ rojo build -o "roblox-wall-defense.rbxlx"   # first time only: a place to open
 rojo serve                                   # then click Connect in the Rojo plugin
 ```
 
-Open the `.rbxlx`, or the Wall Defense place, and connect. `servePlaceIds` in `default.project.json` makes Rojo refuse to sync into any other place, so the template's place cannot be overwritten by mistake. Another developer adds their own dev place id to that list. Do not publish over the `roblox-arena-template` place.
+Open the Laro Land Wreck Ball place and connect. `servePlaceIds` in `default.project.json` makes Rojo refuse to sync into any other place, including the personal backup and template. A local build is for inspection; do not publish it over another experience.
 
 Studio playtests use in-memory profiles and Leaderboards that are never saved, so testing does not touch live data.
 
