@@ -189,7 +189,7 @@ The game uses R15 characters and the Power Paddle as its primary equipment ident
 
 - Prefer Roblox Studio's Animation Editor for initial custom animations.
 - Blender and external animation tools are optional.
-- Load roblox-characters-animation when implementing or investigating animation systems.
+- Load `roblox-expressive-animation` and `roblox-characters-animation` when planning, implementing or reviewing Wreck Ball animation; the [animation direction](docs/presentation/animation-direction.md) owns the full-body action approach and lightweight iteration requirements.
 - Reuse default locomotion animations until custom replacements are necessary.
 - Keep gameplay animation references configurable.
 - Consider animation priorities, blending, interruption, looping and character respawning.
@@ -273,9 +273,11 @@ The geometric presentation skill is canonical at `.agents/skills/roblox-geometri
 
 The same canonical/mirror convention applies to `roblox-low-poly-arcade` and `roblox-toon-vfx`. Read their `SKILL.md` under `.agents/skills/` for Codex or `.claude/skills/` for Claude; synchronize each entire directory when updating it.
 
+`roblox-expressive-animation` follows the same convention at `.agents/skills/roblox-expressive-animation/SKILL.md` and `.claude/skills/roblox-expressive-animation/SKILL.md`.
+
 ### Asset resolution and export
 
-- Follow `docs/presentation/asset-resolution-guide.md` when creating, resizing, exporting or uploading image assets.
+- Follow `docs/presentation/asset-resolution-guide.md` when creating, resizing, exporting or uploading image assets. For 3D palette and painted textures, use `roblox-low-poly-arcade` and the [3D texture production policy](docs/presentation/art-production-policy.md#3d-texture-production).
 - Select resolutions based on asset category and intended display size.
 - Default ability and power-up icons to 256×256 transparent PNG.
 - Prefer reusable, appropriately sized VFX textures.

@@ -17,6 +17,8 @@ Colorful, competitive and energetic arcade action: bold silhouettes, thick dark 
 - Keep arena surfaces and decoration calmer and cleaner than the action effects. Outline and shading choices must preserve ball, paddle, opponent and boundary visibility without excessive rendering cost.
 - HUD icons follow the same outlined, cel-shaded action language. The two developer-supplied illustrations are approved prototype icons; see the [UI style guide](ui-style-guide.md) and [asset registry](asset-registry.md).
 
+**Exaggerated Arcade Action** is the approved animation direction alongside Dynamic Toon Arcade. Build strong whole-body silhouettes, sharp acceleration and quick recovery with purposeful pose-to-pose motion. Keep actions responsive at gameplay camera distance and use VFX to reinforce direction and impact. Follow the [animation direction](animation-direction.md) for pose targets and motion review. Production animations require developer visual approval, and uploads retain their separate approval gate.
+
 ## Powerup visual system
 
 Each future powerup should define an icon, world pickup model, activation burst, active-state aura and impact/result effect. Give each a strong color identity with matching shapes and motion across those five elements. This is an art specification for approved future powerups, not authorization to add mechanics or advance milestones.
@@ -28,6 +30,22 @@ Each future powerup should define an icon, world pickup model, activation burst,
 - Use simple trails, rings, discs, highlights, particles and functional animations to communicate gameplay actions.
 - Keep cyan/blue as the Dash accent and gold/orange as the Power Strike accent. Use shape and motion as well as color for recognition.
 - Defer decorative polish, not gameplay feedback. Avoid unnecessary detail and premature final artwork.
+
+## 3D texture production
+
+Use simple geometry, intentional color regions and the fewest material and texture assets that preserve the Dynamic Toon Arcade look at the actual gameplay camera distance. Apply this to equipment, the Energy Ball, cosmetics, props, Lobby and Arena decorations, pickups and trophies. Evaluate surface approaches in this order:
+
+1. Native Roblox materials and colors.
+2. A compatible shared palette.
+3. A small custom palette.
+4. Low-resolution UV painting for intentional graphics or surface details.
+5. A larger dedicated map when the target view shows a visible improvement.
+
+For palettes, place UVs safely inside padded swatches. Reuse Art Bible colors and palette assets across compatible models. Use opaque swatches for fixed colors and transparent swatches for assigned colors when Studio verifies `SurfaceAppearance.AlphaMode = Overlay`. Check filtering, mipmaps, asset processing, UV precision and low graphics quality. Increase swatch size or padding when needed for color stability.
+
+Paint large, readable grip markings, graphics, highlights, decorative patterns or stylized shading where painting preserves quality at lower overall cost. Combine paint and palette mapping when useful. Keep editable sources separate from runtime exports. Reuse textures across simple color variants and minimize unique materials, unused atlas space, unnecessary maps and complex Blender preview shaders. Evaluate loading, reuse and maintenance before combining unrelated assets in an atlas.
+
+Compare triangles, vertices after UV and normal splits, MeshParts, materials, texture dimensions and reuse, draw calls, alpha overdraw, download size, and visual quality on mobile. Raw image byte estimates are for comparison. Measure in Studio and profile on target hardware before claiming runtime memory or performance gains. The [resolution guide](asset-resolution-guide.md#3d-textures) gives starting sizes. Use the existing VFX, UI and publishing media guidance for effects, icons and illustrations, including their own screen coverage, transparency, animation and flipbook needs.
 
 ## Blender and MCP workflow
 

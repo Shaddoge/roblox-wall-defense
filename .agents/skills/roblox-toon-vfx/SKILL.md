@@ -15,6 +15,7 @@ Describe the gameplay cue, viewer distance, palette, directional shape, layers, 
 
 - Prefer sharp tapered streaks, exaggerated crescents, compact starbursts, expanding rings, energy ribbons, controlled lightning accents and chunky fragments. Use strong value contrast and short, deliberate motion rather than particle density.
 - Give each layer a job: brief anticipation when appropriate, peak flash/contact shape, directional body, then restrained secondary decay. Keep the Ball, opponents and arena boundaries readable throughout.
+- For Strike effects, follow the [forehand storyboard and pose targets](../../../docs/presentation/animation-direction.md#normal-strike-forehand-storyboard). Accent the fast cross-body swing with a broad horizontal arc. Keep attempt and contact cues distinct, and review the effect alongside the R15 motion at gameplay distance.
 - Use the state-specific palette and behavior in VFX direction. An eligible attempt may give immediate local feedback; contact feedback requires a predicted or confirmed interaction. Activation must read even outside Ball range. Stationary energy has no movement trail; timeout dissipates it without a swing/contact effect. Only Activate and Strike are required Power Strike authored animations.
 - Avoid photorealistic smoke, elaborate magical circles, excessive bloom and persistent clutter. Outlines and cel shading are selective tools, not requirements for every layer.
 

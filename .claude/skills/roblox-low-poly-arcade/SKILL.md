@@ -15,9 +15,13 @@ Describe the requested asset, source/export paths, intended screen size, dimensi
 
 - Block out primary forms, compare proportions, then add only detail visible at gameplay distance. Use simple primitives, extruded profiles and controlled bevels; avoid unnecessary subdivision and sculpting.
 - Keep chunky silhouettes, clean solid-color materials, minimal surface detail and restrained energy accents. Smooth shading is appropriate for spheres; low-poly does not mean universally flat shading. Preserve hard edges where they define the form.
-- Extended Arcade Striker: follow the elongated octagonal head, ivory face, colored housing, chevron and navy grip in the Art Bible. Its documented 3.5-stud total length is provisional. Start with 300–800 triangles for the complete visual asset.
+- Extended Arcade Striker: follow the Art Bible silhouette and the [Striker plan](../../../docs/presentation/extended-arcade-striker-plan.md) for the provisional dimensions and current geometry budget.
 - Energy Ball: preserve the spherical shell and single band with identical physical geometry across energy states. Start with 400–800 triangles. These budgets are provisional production targets, not engine limits or permission to change gameplay geometry.
 - Count evaluated/exported triangles after modifiers, plus material slots and texture dimensions. Spend geometry on silhouette rather than invisible faces. Keep materials simple enough to reproduce in Roblox; Blender toon node graphs are preview tools, not portable Roblox shaders.
+
+## Choose a surface workflow
+
+Follow the [3D texture policy](../../../docs/presentation/art-production-policy.md#3d-texture-production) and [starting resolutions](../../../docs/presentation/asset-resolution-guide.md#3d-textures). For simple multicolor geometry, check for a shared palette before making a new map. Use padded swatches and treat UV and normal splits as part of the mesh cost. Use low-resolution paint when it keeps graphics readable with less geometry or fewer assets. Compare the whole asset and verify recoloring, filtering and readability in Studio before claiming a runtime improvement.
 
 ## Work through the live connection
 

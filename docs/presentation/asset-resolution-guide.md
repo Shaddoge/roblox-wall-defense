@@ -41,17 +41,28 @@ Default to reusable white/grayscale masks tinted with ColorSequence (or applicab
 
 Use equal-size cells, exact grid dimensions and consistent pivot; check FlipbookIncompatible and runtime playback. Examples: 2×2 at 128 px/frame = 256×256; 4×4 at 128 px/frame = 512×512; 8×8 at 128 px/frame = 1024×1024. Prefer short 4–16 frame effects; use 64 frames only when justified. Avoid frame-edge bleed with sufficient transparent margins inside cells.
 
-## 3D textures and publishing media
+## 3D textures
+
+Follow the [3D texture production policy](art-production-policy.md#3d-texture-production). Choose the smallest starting size that keeps the intended result readable in Studio. These ranges guide iteration. Increase resolution only when filtering, stability, screen coverage or detail warrants it, and record the reason.
+
+| Category | Start at | Increase when needed |
+| --- | --- | --- |
+| Simple equipment and Energy Ball palette | 16×16 or 32×32 | 64×64 for filtering or color stability |
+| Simple environment prop palette | Shared 16×16 to 64×64 | Compare the available shared swatches first |
+| Painted low-poly equipment | 64×64 | 128×128 for meaningful graphics |
+| Detailed cosmetic equipment | 128×128 | 256×256 when visual review justifies it |
+| Larger environment meshes | Native material, shared palette or atlas | 64×64 to 256×256 when a dedicated map is needed |
+
+Preview at the gameplay camera distance on mobile and at low graphics quality. Inspect swatch margins after filtering and mipmapping. PBR maps have separate Roblox constraints. Verify the relevant requirements before authoring.
+
+## Publishing media
 
 | Category | Default (px) | Exception ceiling (px) |
 | --- | --- | --- |
-| Small pickup or paddle | 256×256 | 512×512 |
-| Detailed cosmetic/medium prop | 512×512 | 1024×1024 |
-| Large arena prop/surface | 1024×1024 | 2048×2048 for justified basic textures; verify applicable map limits |
 | Experience icon / community logo source export | 512×512 | Check destination requirements |
 | Experience thumbnail | 1920×1080 (16:9) | Check destination requirements |
 
-Prefer native materials and simple color blocks. PBR maps have separate Roblox constraints; verify official requirements before authoring. Marketing media is not a runtime HUD budget.
+Use the publishing destination's requirements for marketing media and the UI table for in-game artwork.
 
 ## Export and upload checklist
 

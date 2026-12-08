@@ -52,9 +52,11 @@ The [original equipment concept](../../assets/references/equipment/wb_ref_equipm
 
 **Extended Arcade Striker:** elongated octagonal head with longer tapers at the lower corners, a long narrow grip and a thin profile. The provisional blockout is 3.5 studs long overall, with a 2.3 × 1.4-stud head, 1.2-stud grip and 0.25-stud thickness. Keep the striking face warm ivory (`#FFF1D2`) and the grip midnight navy (`#111C32`). The outer housing, rear housing and flat chevron take the assigned Match color from the existing eight-seat palette. Red and Blue illustrations show promotional color treatments.
 
-Target 80–150 rendered triangles for the complete paddle, with 200 as the suggested upper budget and a reason required for exceeding it. This replaces the earlier 300–800-triangle Striker guidance, including in the low-poly arcade skill. Prefer one shared mesh, minimal beveling and flat graphic details. The [blockout plan](extended-arcade-striker-plan.md) covers the 3.0/3.5/4.0-stud R15 comparison and production gates. The paddle is visual equipment and leaves hitboxes and strike range unchanged.
+The default Striker's dimensional refinement may use approximately 200–300 triangles or fewer where the detail improves the arcade look. The current candidate uses 180 with a protective rim, recessed ivory face and lightly raised chevron. Keep this allowance specific to the Striker. Prefer one shared mesh, a simple bevel and the shared palette. The [Striker plan](extended-arcade-striker-plan.md) records the retained 180-triangle relief candidate, palette and 3.0/3.5/4.0-stud R15 checks. The paddle is visual equipment and leaves hitboxes and strike range unchanged.
 
 **Energy Ball:** ivory spherical shell, one prominent band; cool gray neutral, cyan standard energized, gold empowered presentation. Preserve the physical silhouette and actual gameplay states. Final geometry/trail reference sheets are pending.
+
+Use the [3D texture production policy](art-production-policy.md#3d-texture-production) for equipment and the Energy Ball. Prefer shared palette swatches for simple color regions and efficient low-resolution painting when graphics benefit from it. Preserve the approved color roles, including separate seat colors and ability-state effects.
 
 ## Power Strike animation correction (2026-12-07)
 

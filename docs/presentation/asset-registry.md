@@ -10,7 +10,7 @@ Intended and verified published owner of both icons: Laro Land (Community/group 
 | Power Strike illustrated icon | PNG, verified 256 x 256 RGBA | [wb_icon_ability_power_strike.png](../../assets/presentation/icons/wb_icon_ability_power_strike.png); cloud name `wb_icon_ability_power_strike`; Image ID `85898092760801` | Developer-supplied; verified published owner: Laro Land group 967944501 | Moderation Approved (initially Reviewing); integrated; live ImageLabel loaded and visually verified | Power Strike HUD |
 | Dash geometric glyph | Native UI | `src/client/AbilityIcon.luau` | Project-authored | Implemented but hidden; superseded as primary art direction | Dash HUD |
 | Power Strike geometric glyph | Native UI | `src/client/AbilityIcon.luau` | Project-authored | Implemented but hidden; superseded as primary art direction | Power Strike HUD |
-| Paddle swing | Animation | TBD | TBD | Planned / verify existing | Normal Strike |
+| Paddle swing | R15 animation | No retained runtime clip or published ID; see [animation direction](animation-direction.md) | Project-authored work planned | Authoring and runtime integration deferred; superseded upper-body experiment excluded from snapshot | Normal Strike |
 | Capture cue | Native VFX | TBD | TBD | Planned / verify existing | Power Strike |
 | Held-ball cue | Native VFX | TBD | TBD | Planned / verify existing | Power Strike |
 | Empowered trail | Native VFX | TBD | TBD | Planned / verify existing | Power Strike |
@@ -52,3 +52,7 @@ The source pack at `assets/art_bible_reference/` is a handoff, not a second main
 ### Supplementary Striker turnaround
 
 The developer-supplied generated [Striker turnaround](../../assets/references/equipment/wb_ref_equipment_striker.png) is a verified 1536 × 1024 PNG and is approved for supplementary construction and presentation reference. The [Art Bible](art-bible.md#character-and-equipment-direction) resolves differences in silhouette, dimensions, colors and budget. The sheet is local reference art with no Roblox asset ID.
+
+The retained Extended Arcade Striker is the visually approved [dimensional palette source](../../assets/sources/models/wb_mesh_extended_arcade_striker_palette_relief.blend), its [180-triangle FBX](../../assets/models/wb_mesh_extended_arcade_striker_palette_relief.fbx) and [16 x 16 RGBA palette export](../../assets/models/wb_tex_extended_arcade_striker_palette.png). The Blender source packs the same palette; no duplicate standalone source PNG is retained. Local export checks and the R15 sizing comparison are recorded in the [production checkpoint](extended-arcade-striker-plan.md#dimensional-palette-refinement), together with the retained review images. The leading visual size is 3.5 studs. Intended publishing owner is Laro Land. Production mesh/texture IDs, persistent palette behavior in Play mode, low-graphics verification and gameplay integration remain pending.
+
+Earlier textured and flat-palette experiments and superseded animation preview artifacts are excluded from this commit snapshot. The approved reference artwork, full-body animation direction and expressive-animation skill remain available for later authorized work.
