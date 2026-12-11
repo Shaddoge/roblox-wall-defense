@@ -51,6 +51,21 @@ type PendingStrike = {
 	Aim: Vector3,
 	-- Nil without a living character
 	PlayerPosition: Vector2?,
+	-- Sent naming this Player's capture, so the server judges it only as a
+	-- release, never as a Normal Strike
+	IsRelease: boolean,
+}
+
+-- The course this client froze at a Power Burst press, kept until the server
+-- answers so a refusal can put the Ball back on it
+type ProvisionalCapture = {
+	RequestId: number,
+	ClickTime: number,
+	CourseId: number,
+	Position: Vector2,
+	Velocity: Vector2,
+	-- os.clock time after which an unanswered freeze is let go
+	ExpiresAt: number,
 }
 
 type Redirect = {
@@ -73,6 +88,9 @@ type View = {
 	-- The server course last applied; local predictions do not change it
 	CourseId: number,
 	Capture: CourtBallMessage.Capture?,
+	-- This Player's capture, frozen here before the server confirmed it; kept
+	-- apart from Capture, which only the server sets
+	Provisional: ProvisionalCapture?,
 	CaptureBoundaryCourseId: number,
 	-- Of Polygon, as the server numbered its Panel changes
 	GeometryVersion: number,
@@ -101,6 +119,8 @@ type View = {
 	-- The server course the active prediction replaced
 	PredictedFromCourseId: number?,
 	LastAnswerId: { [number]: number? },
+	-- Server-to-client ages of the latest applied events, newest last
+	RecentAges: { number },
 	RetrySyncAt: number?,
 	Ball: Part,
 	Trail: Trail,
@@ -127,6 +147,8 @@ type View = {
 		SettleUntil: number,
 		SettlePeak: number,
 		SettleExcess: number,
+		-- The largest one-frame move beyond the course's speed times the frame
+		SettleSpeedExcess: number,
 	},
 }
 
@@ -184,6 +206,9 @@ local TRACE_SETTLE_SECONDS = 0.5
 -- Longer than any answer to a strike takes; the server sends none for a
 -- request it drops as malformed or from a dead Player
 local PREDICTION_TIMEOUT_SECONDS = 1
+-- How many recent message ages the release deadline guard takes the largest of,
+-- so one quick message after a slow one does not hide the jitter
+local RECENT_AGE_COUNT = 8
 -- Longer than the server's cooldown between a client's Sync requests
 local MODEL_RETRY_SECONDS = 0.6
 
@@ -414,8 +439,14 @@ local function equalTimeError(view: View, event: CourtBallMessage.Event): (numbe
 	return (client.Position - server.Position).Magnitude, target, nil
 end
 
--- Sends the state along the Player's aim as the server's strike would
-local function redirectState(view: View, state: BallSimulation.State, aim: Vector3): boolean
+-- Sends the state along the Player's aim as the server's strike, or its Power
+-- release, would
+local function redirectState(
+	view: View,
+	state: BallSimulation.State,
+	aim: Vector3,
+	kind: "Strike" | "PowerStrike"
+): boolean
 	local courtAim = view.Frame:VectorToObjectSpace(aim)
 	-- The same resolution, speed and limit as the server's strike
 	local direction = StrikeAim.resolve(Vector2.new(courtAim.X, courtAim.Z), view.Aim)
@@ -426,7 +457,67 @@ local function redirectState(view: View, state: BallSimulation.State, aim: Vecto
 		WallDefenseConfig.SpeedTiers,
 		if typeof(tier) == "number" then tier else 0
 	)
-	return direction ~= nil and BallSimulation.redirect(state, direction, speeds.Strike, speeds.Max)
+	local speed = if kind == "PowerStrike" then speeds.PowerStrike else speeds.Strike
+	return direction ~= nil and BallSimulation.redirect(state, direction, speed, speeds.Max)
+end
+
+local function hasPredictedRelease(view: View): boolean
+	for _, entry in view.Pending do
+		if entry.IsRelease and entry.Predicted then
+			return true
+		end
+	end
+	return false
+end
+
+-- The largest recent server-to-client age: a conservative guess at how long a
+-- request takes to reach the server
+local function getEstimatedOneWay(view: View): number
+	local largest = 0
+	for _, age in view.RecentAges do
+		largest = math.max(largest, age)
+	end
+	return largest
+end
+
+--[[
+	Launches the Ball this Player holds as the server's release will, from the
+	held position at the click. A press so close to the hold's deadline that
+	it may arrive after it is sent unpredicted instead, since expiry wins at
+	the server's receipt.
+]]
+local function predictRelease(view: View, capture: CourtBallMessage.Capture, aim: Vector3, clickTime: number): string
+	if hasPredictedRelease(view) then
+		return "ReleasePending"
+	end
+	if view.CursorTime ~= clickTime then
+		return "OutsideCursorTime"
+	end
+	if clickTime + getEstimatedOneWay(view) >= capture.ExpiresAt then
+		return "NearExpiry"
+	end
+	local playerPosition = getPlayerCourtPosition(view)
+	if playerPosition == nil then
+		return "NoRoot"
+	end
+	if
+		(getDrawnPosition(view) - playerPosition).Magnitude > CLIENT_REACH_STUDS
+		or (view.State.Position - playerPosition).Magnitude > CLIENT_REACH_STUDS
+	then
+		return "OutOfRange"
+	end
+	local released = { Position = view.State.Position, Velocity = Vector2.zero }
+	if not redirectState(view, released, aim, "PowerStrike") then
+		return "InvalidAim"
+	end
+
+	view.Capture = nil
+	view.State = released
+	view.Offset = Vector2.zero
+	view.Redirect = nil
+	view.PulseUntil = os.clock() + PULSE_SECONDS
+	CameraShake.add(WallDefenseConfig.Feedback.CameraShake.BallHit)
+	return "Predicted"
 end
 
 --[[
@@ -434,8 +525,15 @@ end
 	it did or did not, which only StrikeTrace reads.
 ]]
 local function predictStrike(view: View, aim: Vector3, clickTime: number): string
-	if view.Capture ~= nil then
-		return "BallHeld"
+	local capture = view.Capture
+	if capture ~= nil then
+		return if capture.OwnerUserId == player.UserId
+			then predictRelease(view, capture, aim, clickTime)
+			else "BallHeld"
+	end
+	-- The server has not yet accepted the course a predicted release started
+	if hasPredictedRelease(view) then
+		return "ReleasePending"
 	end
 	if view.CursorTime ~= clickTime then
 		return "OutsideCursorTime"
@@ -460,7 +558,7 @@ local function predictStrike(view: View, aim: Vector3, clickTime: number): strin
 		return "CourseOutOfRange"
 	end
 
-	if not redirectState(view, view.State, aim) then
+	if not redirectState(view, view.State, aim, "Strike") then
 		return "InvalidAim"
 	end
 	-- The Player hit the ball they saw, so that one turns
@@ -479,6 +577,7 @@ local function startSettleTrace(view: View, kind: string, origin: CourtBallMessa
 	view.Trace.SettleUntil = os.clock() + TRACE_SETTLE_SECONDS
 	view.Trace.SettlePeak = 0
 	view.Trace.SettleExcess = 0
+	view.Trace.SettleSpeedExcess = 0
 end
 
 local function pendingPredictionCount(view: View): number
@@ -501,6 +600,8 @@ local function traceStrike(view: View, aim: Vector3, clickTime: number, requestI
 	local pendingBefore = pendingPredictionCount(view)
 	local trace = view.Trace
 	local cursorClock = getCursorClock(view)
+	-- Read first: a predicted release lets go of the capture
+	local action = if view.Capture ~= nil and view.Capture.OwnerUserId == player.UserId then "Release" else "Strike"
 	local reason = predictStrike(view, aim, clickTime)
 	trace.Comparison = if pendingBefore == 0
 			and cursorClock ~= nil
@@ -508,7 +609,11 @@ local function traceStrike(view: View, aim: Vector3, clickTime: number, requestI
 		then { RequestId = requestId, Predicted = reason == "Predicted", Stamp = trace.Stamp }
 		else nil
 	if reason == "Predicted" then
-		startSettleTrace(view, "Predicted", { UserId = player.UserId, RequestId = requestId })
+		startSettleTrace(
+			view,
+			if action == "Release" then "PredictedRelease" else "Predicted",
+			{ UserId = player.UserId, RequestId = requestId }
+		)
 	end
 
 	StrikeTrace.log(
@@ -522,6 +627,10 @@ local function traceStrike(view: View, aim: Vector3, clickTime: number, requestI
 		clickTime,
 		"predict",
 		reason,
+		"action",
+		action,
+		"burstPending",
+		CourtInputController.hasPendingBurst(),
 		"root",
 		playerPosition,
 		"raw",
@@ -594,7 +703,9 @@ local function replayPending(
 		end
 
 		local reason = "Predicted"
-		if entry.ClickTime < time then
+		if entry.IsRelease then
+			reason = "Release"
+		elseif entry.ClickTime < time then
 			reason = "BeforeCourse"
 		else
 			if state.Velocity ~= Vector2.zero then
@@ -608,7 +719,7 @@ local function replayPending(
 				reason = "NoRoot"
 			elseif (state.Position - playerPosition).Magnitude > CLIENT_REACH_STUDS then
 				reason = "OutOfRange"
-			elseif not redirectState(view, state, entry.Aim) then
+			elseif not redirectState(view, state, entry.Aim, "Strike") then
 				reason = "InvalidAim"
 			end
 		end
@@ -771,8 +882,123 @@ local function updateRedirect(view: View, deltaSeconds: number)
 	end
 end
 
+--[[
+	Sends the drawn ball on from where it is drawn, along velocity, to join
+	State (see updateRedirect), instead of sliding it there. It is slid when
+	the gap is too large, or when the ball comes within reach too soon to fly
+	the gap closed.
+]]
+local function startRedirect(view: View, from: Vector2, velocity: Vector2)
+	local deadline = if (view.State.Position - from).Magnitude <= REDIRECT_MAX_GAP_STUDS
+		then getRedirectDeadline(view)
+		else nil
+	if deadline ~= nil then
+		view.Redirect = {
+			State = { Position = from, Velocity = velocity },
+			StartedAt = os.clock(),
+			Deadline = deadline,
+		}
+		view.Offset = Vector2.zero
+	else
+		dropRedirect(view)
+	end
+end
+
+--[[
+	Freezes the Ball at a Power Burst press where the server, which judges a
+	capture at its click, will hold it. Only when both the drawn Ball and the
+	course are within reach, and no Strike is unanswered, since its answer
+	could replace the course the freeze stands on. Returns why it did or did
+	not, which only StrikeTrace reads.
+]]
+local function predictCapture(view: View, clickTime: number, requestId: number): string
+	if view.Capture ~= nil then
+		return "BallHeld"
+	end
+	if view.Provisional ~= nil then
+		return "CapturePending"
+	end
+	if view.CursorTime ~= clickTime then
+		return "OutsideCursorTime"
+	end
+	if view.State.Velocity == Vector2.zero then
+		return "Stopped"
+	end
+	if next(view.Pending) ~= nil then
+		return "StrikePending"
+	end
+	local playerPosition = getPlayerCourtPosition(view)
+	if playerPosition == nil then
+		return "NoRoot"
+	end
+	if (getDrawnPosition(view) - playerPosition).Magnitude > CLIENT_REACH_STUDS then
+		return "OutOfRange"
+	end
+	if (view.State.Position - playerPosition).Magnitude > CLIENT_REACH_STUDS then
+		return "CourseOutOfRange"
+	end
+
+	view.Provisional = {
+		RequestId = requestId,
+		ClickTime = clickTime,
+		CourseId = view.CourseId,
+		Position = view.State.Position,
+		Velocity = view.State.Velocity,
+		ExpiresAt = os.clock() + PREDICTION_TIMEOUT_SECONDS,
+	}
+	-- The drawn Ball stops where it is and settles onto the held spot
+	dropRedirect(view)
+	view.State = { Position = view.State.Position, Velocity = Vector2.zero }
+	return "Predicted"
+end
+
+local function traceProvisional(view: View, provisional: ProvisionalCapture, outcome: string, gap: number?)
+	if not StrikeTrace.isEnabled() then
+		return
+	end
+	StrikeTrace.log(
+		"C",
+		"provisional",
+		"player",
+		player.UserId,
+		"request",
+		provisional.RequestId,
+		"outcome",
+		outcome,
+		"gap",
+		gap,
+		"held",
+		workspace:GetServerTimeNow() - provisional.ClickTime,
+		"frozen",
+		view.State.Position
+	)
+end
+
+--[[
+	Lets go of a freeze the server refused without sending a course, or never
+	answered: the Ball goes back on the course it was frozen on, carried to
+	now, and flies from where it was frozen to join it.
+]]
+local function restoreProvisional(view: View, provisional: ProvisionalCapture, outcome: string)
+	traceProvisional(view, provisional, outcome)
+	local frozen = getDrawnBase(view)
+	view.Provisional = nil
+	view.State = { Position = provisional.Position, Velocity = provisional.Velocity }
+	view.CursorTime = provisional.ClickTime
+	view.LastTargetTime = provisional.ClickTime
+	advanceTo(view, workspace:GetServerTimeNow())
+	-- Slid from the frozen spot when the gap is too large to fly
+	view.Offset = frozen - view.State.Position
+	startRedirect(view, frozen, view.State.Velocity)
+end
+
 local function renderStep(view: View, deltaSeconds: number)
 	updatePending(view)
+	local provisional = view.Provisional
+	if provisional ~= nil and os.clock() >= provisional.ExpiresAt then
+		restoreProvisional(view, provisional, "Timeout")
+		view.RetrySyncAt = view.RetrySyncAt or os.clock()
+	end
 	local radius = WallDefenseConfig.Ball.Radius
 	local rawBefore = view.State.Position
 	advanceTo(view, workspace:GetServerTimeNow())
@@ -797,6 +1023,10 @@ local function renderStep(view: View, deltaSeconds: number)
 		local rawMove = (view.State.Position - rawBefore).Magnitude
 		trace.SettlePeak = math.max(trace.SettlePeak, drawnMove)
 		trace.SettleExcess = math.max(trace.SettleExcess, drawnMove - rawMove)
+		-- Unlike the raw move, unaffected by a message that advanced State
+		-- between frames
+		trace.SettleSpeedExcess =
+			math.max(trace.SettleSpeedExcess, drawnMove - view.State.Velocity.Magnitude * deltaSeconds)
 		if os.clock() >= trace.SettleUntil then
 			local origin = trace.SettleOrigin
 			if StrikeTrace.isEnabled() then
@@ -814,7 +1044,9 @@ local function renderStep(view: View, deltaSeconds: number)
 					"peakFrameMove",
 					trace.SettlePeak,
 					"peakExcessMove",
-					trace.SettleExcess
+					trace.SettleExcess,
+					"peakSpeedExcess",
+					trace.SettleSpeedExcess
 				)
 			end
 			trace.SettleKind = nil
@@ -823,7 +1055,9 @@ local function renderStep(view: View, deltaSeconds: number)
 	end
 	trace.LastDrawn = position
 
-	local isMissed = view.State.Velocity == Vector2.zero and view.Capture == nil
+	-- A provisional freeze is stopped but not missed, and not yet drawn as held
+	local isStopped = view.Capture ~= nil or view.Provisional ~= nil
+	local isMissed = view.State.Velocity == Vector2.zero and not isStopped
 	local pulse = math.max(view.PulseUntil - os.clock(), 0) / PULSE_SECONDS
 
 	local ball = view.Ball
@@ -831,7 +1065,7 @@ local function renderStep(view: View, deltaSeconds: number)
 	ball.Size = Vector3.one * radius * 2 * (1 + PULSE_GROWTH * pulse)
 	ball.Color = if view.Capture then Color3.fromRGB(255, 210, 70) elseif isMissed then MISSED_COLOR else BALL_COLOR
 	ball.Transparency = if isMissed then MISSED_TRANSPARENCY else 0
-	view.Trail.Enabled = not isMissed and view.Capture == nil
+	view.Trail.Enabled = not isMissed and not isStopped
 	CourtInputController.setPowerBurstState(view.Capture, ball, view.State.Velocity ~= Vector2.zero)
 
 	local playerPosition, playerCourtPosition = getPlayerCourtPosition(view)
@@ -864,6 +1098,7 @@ end
 -- holding back the new Ball's events.
 local function enterGeneration(view: View, generation: number, courseId: number)
 	view.Capture = nil
+	view.Provisional = nil
 	view.CaptureBoundaryCourseId = 0
 	view.Generation = generation
 	view.CourseId = courseId
@@ -923,6 +1158,7 @@ local function createView(sync: CourtBallMessage.Sync)
 		Offset = Vector2.zero,
 		Pending = {},
 		LastAnswerId = {},
+		RecentAges = {},
 		Ball = ball,
 		Trail = trail,
 		Range = StrikeRangeIndicator.new(folder, WallDefenseConfig.Strike.Radius),
@@ -935,6 +1171,7 @@ local function createView(sync: CourtBallMessage.Sync)
 			SettleUntil = 0,
 			SettlePeak = 0,
 			SettleExcess = 0,
+			SettleSpeedExcess = 0,
 		},
 	}
 	setCourse(
@@ -1088,10 +1325,12 @@ local function onCourtBallMessage(message: CourtBallMessage.Message)
 	end
 
 	local predictedHere = false
+	local isPredictedReleaseHere = false
 	if origin then
 		if origin.UserId == player.UserId then
 			local entry = view.Pending[origin.RequestId]
 			predictedHere = entry ~= nil and entry.Predicted
+			isPredictedReleaseHere = predictedHere and entry ~= nil and entry.IsRelease
 			view.Pending[origin.RequestId] = nil
 		end
 		local lastId = view.LastAnswerId[origin.UserId] or 0
@@ -1100,10 +1339,18 @@ local function onCourtBallMessage(message: CourtBallMessage.Message)
 		end
 		view.LastAnswerId[origin.UserId] = origin.RequestId
 	end
+	local provisional = view.Provisional
+	local isProvisionalAnswer = provisional ~= nil
+		and origin ~= nil
+		and origin.UserId == player.UserId
+		and origin.RequestId == provisional.RequestId
 	if message.Kind == "StrikeResult" then
 		if origin and origin.UserId == player.UserId and view.ActivePredictionId == origin.RequestId then
 			view.ActivePredictionId = nil
 			view.RetrySyncAt = view.RetrySyncAt or os.clock()
+		end
+		if provisional ~= nil and isProvisionalAnswer then
+			restoreProvisional(view, provisional, "Refused")
 		end
 		if StrikeTrace.isEnabled() then
 			StrikeTrace.log("C", "result", "request", message.Origin.RequestId, "reason", message.Reason)
@@ -1143,13 +1390,68 @@ local function onCourtBallMessage(message: CourtBallMessage.Message)
 	-- until its answer arrives
 	local stateTime = assert(event.StateTime, "Ball course requires StateTime")
 	local received = workspace:GetServerTimeNow()
+	local ages = view.RecentAges
+	table.insert(ages, received - event.SentTime)
+	if #ages > RECENT_AGE_COUNT then
+		table.remove(ages, 1)
+	end
+	--[[
+		While this client holds a provisional freeze, a Bounce, WallHit or Miss
+		on the course it froze only continues that course: an accepted capture
+		discards them, and a refusal brings the current course. Any other event
+		ends the freeze: the answer to it, or a change of course that means the
+		capture will be refused.
+	]]
+	local isProvisionalRefusal = false
+	if provisional ~= nil then
+		if
+			(event.Kind == "Bounce" or event.Kind == "WallHit" or event.Kind == "Miss")
+			and event.CourseId <= provisional.CourseId
+		then
+			if StrikeTrace.isEnabled() then
+				StrikeTrace.log(
+					"C",
+					"message",
+					"kind",
+					event.Kind,
+					"viewer",
+					player.UserId,
+					"course",
+					event.CourseId,
+					"received",
+					received,
+					"ignored",
+					"ProvisionalCapture"
+				)
+			end
+			return
+		end
+		view.Provisional = nil
+		if event.Kind == "Capture" and isProvisionalAnswer then
+			traceProvisional(view, provisional, "Confirmed", (view.State.Position - event.Position).Magnitude)
+		else
+			isProvisionalRefusal = isProvisionalAnswer
+			traceProvisional(view, provisional, if isProvisionalAnswer then "Refused" else "Superseded")
+		end
+	end
+	-- A release takes the Strike path: this Player's predicted one is blended
+	-- like any predicted Strike, and an unpredicted one, theirs or another
+	-- Player's, leaves the held spot by the Redirect instead of popping forward
+	local isRelease = event.Kind == "Strike" and event.PowerStrikeTier ~= nil and event.Capture == nil
 	if
 		event.Kind == "Capture"
 		or event.Kind == "Resume"
-		or event.PowerStrikeTier ~= nil
 		or event.Capture ~= nil
-		or view.Capture ~= nil
+		or (view.Capture ~= nil and not isRelease)
 	then
+		local isCaptureTraced = StrikeTrace.isEnabled()
+		local drawnBefore = if isCaptureTraced then getDrawnPosition(view) else Vector2.zero
+		local heldOwner = if view.Capture then view.Capture.OwnerUserId else nil
+		-- A refused or expired predicted release is slid back, never snapped
+		local isRollback = isPredictedReleaseHere or hasPredictedRelease(view)
+		-- A capture is judged at its click, so the held spot can be a round trip
+		-- of flight behind the drawn Ball: slid there, never snapped
+		local isBlended = isRollback or event.Kind == "Capture"
 		view.Capture = event.Capture
 		view.CaptureBoundaryCourseId = math.max(view.CaptureBoundaryCourseId, event.CourseId)
 		table.clear(view.Pending)
@@ -1157,11 +1459,48 @@ local function onCourtBallMessage(message: CourtBallMessage.Message)
 		view.PredictedFromCourseId = nil
 		view.Trace.Comparison = nil
 		view.PulseUntil = 0
-		setCourse(view, event.Position, event.Velocity, stateTime, received, false, math.huge, event.TraceStamp)
+		if isBlended then
+			-- A Redirect would keep flying past the held Ball
+			dropRedirect(view)
+		end
+		setCourse(view, event.Position, event.Velocity, stateTime, received, isBlended, math.huge, event.TraceStamp)
 		setServerCourse(view, event.CourseId)
-		if event.PowerStrikeTier ~= nil then
-			view.PulseUntil = os.clock() + PULSE_SECONDS
-			CameraShake.add(WallDefenseConfig.Feedback.CameraShake.BallHit)
+		if isCaptureTraced then
+			startSettleTrace(view, event.Kind, origin)
+			StrikeTrace.log(
+				"C",
+				"message",
+				"player",
+				if origin then origin.UserId else nil,
+				"request",
+				if origin then origin.RequestId else nil,
+				"viewer",
+				player.UserId,
+				"kind",
+				event.Kind,
+				"power",
+				event.PowerStrikeTier ~= nil,
+				"owner",
+				if event.Capture then event.Capture.OwnerUserId else heldOwner,
+				"course",
+				event.CourseId,
+				"sent",
+				event.SentTime,
+				"stateTime",
+				stateTime,
+				"received",
+				received,
+				"age",
+				received - event.SentTime,
+				"jump",
+				(drawnBefore - getDrawnPosition(view)).Magnitude,
+				"rollback",
+				isRollback,
+				"applied",
+				true,
+				"reason",
+				event.Reason
+			)
 		end
 		return
 	end
@@ -1185,6 +1524,10 @@ local function onCourtBallMessage(message: CourtBallMessage.Message)
 		later course, such as the Miss replayed after another Player's Strike,
 		is applied.
 	]]
+	if isRelease then
+		view.Capture = nil
+		view.CaptureBoundaryCourseId = math.max(view.CaptureBoundaryCourseId, event.CourseId)
+	end
 	local isContinuation = event.Kind == "Bounce" or event.Kind == "WallHit" or event.Kind == "Miss"
 	local predictedFrom = view.PredictedFromCourseId
 	if
@@ -1261,23 +1604,14 @@ local function onCourtBallMessage(message: CourtBallMessage.Message)
 		view.PredictedFromCourseId = event.CourseId
 	end
 	-- Another Player's strike turns the ball where this client drew it, at
-	-- once, instead of sliding it onto a course that began a latency ago. It is
-	-- slid when the gap is too large, or when the ball comes within reach too
-	-- soon to fly the gap closed.
-	if event.Kind == "Strike" and not predictedHere and replayedId == nil and view.State.Velocity ~= Vector2.zero then
-		local deadline = if (view.State.Position - drawnAtReceipt).Magnitude <= REDIRECT_MAX_GAP_STUDS
-			then getRedirectDeadline(view)
-			else nil
-		if deadline ~= nil then
-			view.Redirect = {
-				State = { Position = drawnAtReceipt, Velocity = velocity },
-				StartedAt = os.clock(),
-				Deadline = deadline,
-			}
-			view.Offset = Vector2.zero
-		else
-			dropRedirect(view)
-		end
+	-- once, instead of sliding it onto a course that began a latency ago. A
+	-- refused freeze flies on from where it stopped the same way.
+	if
+		(event.Kind == "Strike" and not predictedHere or isProvisionalRefusal)
+		and replayedId == nil
+		and view.State.Velocity ~= Vector2.zero
+	then
+		startRedirect(view, drawnAtReceipt, velocity)
 	end
 	if event.Kind == "Strike" then
 		if not predictedHere then
@@ -1311,7 +1645,7 @@ local function onCourtBallMessage(message: CourtBallMessage.Message)
 		trace.LastSentAt = event.SentTime
 		trace.LastAge = age
 		if event.Kind == "Strike" or event.Kind == "Correct" then
-			startSettleTrace(view, event.Kind, origin)
+			startSettleTrace(view, if isRelease then "PowerStrike" else event.Kind, origin)
 		end
 		StrikeTrace.log(
 			"C",
@@ -1324,6 +1658,8 @@ local function onCourtBallMessage(message: CourtBallMessage.Message)
 			player.UserId,
 			"kind",
 			event.Kind,
+			"power",
+			event.PowerStrikeTier ~= nil,
 			"course",
 			event.CourseId,
 			"sent",
@@ -1404,6 +1740,9 @@ local function onStrikeSent(aim: Vector3, clickTime: number, requestId: number)
 	advanceTo(view, clickTime)
 	view.Range:Flash()
 	updatePending(view)
+	-- Read before predicting, which lets go of the capture; the request names it
+	-- exactly when this is true (see setServerCourse)
+	local isRelease = view.Capture ~= nil and view.Capture.OwnerUserId == player.UserId
 	local reason = if StrikeTrace.isEnabled()
 		then traceStrike(view, aim, clickTime, requestId)
 		else predictStrike(view, aim, clickTime)
@@ -1415,11 +1754,75 @@ local function onStrikeSent(aim: Vector3, clickTime: number, requestId: number)
 		ClickTime = clickTime,
 		Aim = aim,
 		PlayerPosition = playerPosition,
+		IsRelease = isRelease,
 	}
 	if predicted then
 		view.ActivePredictionId = requestId
 		view.PredictedFromCourseId = view.CourseId
+		if isRelease then
+			CourtInputController.notePredictedRelease(requestId)
+		end
 	end
+end
+
+-- Freezes the Ball where the capture will hold it, if it can (see
+-- predictCapture), and logs where it was drawn and simulated at the press
+local function onBurstSent(clickTime: number, requestId: number)
+	local view = currentView
+	if view == nil then
+		return
+	end
+
+	advanceTo(view, clickTime)
+	if not StrikeTrace.isEnabled() then
+		predictCapture(view, clickTime, requestId)
+		return
+	end
+	local raw = view.State.Position
+	local drawn = getDrawnPosition(view)
+	local redirect = view.Redirect
+	local playerPosition = getPlayerCourtPosition(view)
+	local trace = view.Trace
+	local reason = predictCapture(view, clickTime, requestId)
+	if reason == "Predicted" then
+		startSettleTrace(view, "ProvisionalCapture", { UserId = player.UserId, RequestId = requestId })
+	end
+	StrikeTrace.log(
+		"C",
+		"burst",
+		"player",
+		player.UserId,
+		"request",
+		requestId,
+		"click",
+		clickTime,
+		"predict",
+		reason,
+		"action",
+		"Capture",
+		"root",
+		playerPosition,
+		"raw",
+		raw,
+		"drawn",
+		drawn,
+		"offset",
+		view.Offset.Magnitude,
+		"redirectGap",
+		if redirect then (redirect.State.Position - raw).Magnitude else nil,
+		"rawDist",
+		if playerPosition then (raw - playerPosition).Magnitude else nil,
+		"drawnDist",
+		if playerPosition then (drawn - playerPosition).Magnitude else nil,
+		"reach",
+		CLIENT_REACH_STUDS,
+		"lastMsg",
+		trace.LastKind,
+		"lastAge",
+		trace.LastAge,
+		"renderDt",
+		trace.LastRenderDelta
+	)
 end
 
 local function setUpAsync()
@@ -1439,6 +1842,7 @@ function Module.init() end
 
 function Module.start()
 	CourtInputController.StrikeSent:Connect(onStrikeSent)
+	CourtInputController.BurstSent:Connect(onBurstSent)
 
 	task.spawn(setUpAsync)
 end

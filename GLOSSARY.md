@@ -164,6 +164,10 @@ _Avoid_: Racket, baseball bat (the old default, now a possible cosmetic)
 A Player's request to hit the Ball with their Power Paddle. The server decides if it lands and sends the Ball in the aimed direction.
 _Avoid_: Swing (for the effect only), hit (alone)
 
+**Whiff** (also an unpredicted press):
+A Strike press the Player's own screen shows as a miss, because the client did not predict a hit. It stays on the client and is never sent, so it never becomes a late hit. Decided 2026-12-12, not yet built.
+_Avoid_: Miss (a Ball reaching an open Wall), refused Strike (the server's answer)
+
 **Dash**:
 A cooldown-based directional burst of movement used to intercept the Ball. It moves the Player and never strikes by itself.
 _Avoid_: Roll, teleport
@@ -171,6 +175,14 @@ _Avoid_: Roll, teleport
 **Correction**:
 The server putting a Player's character back after it moved further than walking and its accepted Dashes allow, or left its Court. Not the ball's Correct message, which undoes a refused Strike.
 _Avoid_: Rubber-band, rollback
+
+**Ball snap**:
+The Ball visibly jumping or curving on a Player's screen when the server's answer disagrees with what that screen was showing, such as a hit that was shown and then taken away, or a late hit that was never shown.
+_Avoid_: Rubber-band (reserved for a character Correction), teleport
+
+**Ball reset**:
+The Ball's timeline being replaced: a stop after a goal past the save window, a launch or relaunch, a round or Match start, or a Court or character change. A Strike made for the old timeline is refused, and the reset is drawn as a reset, not blended. A server clock catch-up after a hitch is not a Ball reset.
+_Avoid_: Relaunch (only one kind), generation change (the code's term, which today also covers a clock catch-up)
 
 **Rally**:
 One unbroken exchange of the Ball between a Court's resets.

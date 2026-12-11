@@ -152,6 +152,389 @@ Cooldown/hold text is quantized for readability. Ready feedback is one short 120
 
 **Flow and assumptions:** use Studio Server & Clients with two to eight clients. Players enter separate Practice courts, gather into Countdown, play elimination Rounds with persistent survivor Wall HP and Layout contraction, see Results, then return to Practice and gather for a rematch. Eliminated Players wait in the Lobby until Results finish; arrivals during play wait in Practice for the next Match. A single Player stays in Practice. This request is treated as a temporary FFA testing preset, not a new admission system or a roadmap advancement. Startup verification and any limitations are recorded in the [playtest log](playtest-log.md#2026-12-09-studio-ffa-test-preset).
 
+## Ball interaction review (0.5 step 5, 2026-12-11): investigation report, awaiting developer review
+
+**Status.** This is an investigation only, done for the [whole-ball-interaction scope decision](wreck-ball-prediction-brief.md#scope-decision-2026-12-11-whole-ball-interaction). No code, config, remote, dependency or tuning changed. Nothing below is approved until the developer approves each slice separately. Sources: the current source of `CourtInputController`, `CourtBallController`, `StrikeRangeIndicator`, `StrikeService`, `Court` (capture, strike, history, step), `CourtBallService`, `MovementGuard.getClaimAllowance` and `WallDefenseConfig`, plus the existing traces cited below. **No new Studio run was made.** Each claim below has a label. *Confirmed (code)*: the source does this on every path described. *Measured*: an existing trace recorded it. *Computed*: a magnitude derived from the code and a measured delay, not yet observed.
+
+**Correction to the brief.** The brief calls the 0.4 step 8 "12 to 17 stud" drawn-versus-simulated gap open. It was diagnosed on 2026-12-06 as the Redirect, not the wall clamp. Fixes A (one aim plus a deadline) and B (predict only when the drawn ball and `State` are both in reach) were built. A four-client scripted run at the 60 ms / 20 ms jitter profile then accepted all 96 predicted hits ([step 8 record](#step-8-record-latency-validation-and-pacing-log), [playtest log](playtest-log.md#2026-12-06-fixes-a-and-b-verified-with-four-scripted-clients)). Still open: human visual acceptance of the handover, moving or dashing defenders, and the poor profile. Slice 7 covers these; no new fix is proposed.
+
+**Network profile semantics (needs verifying).** At Studio's "60 ms each way, 20 ms jitter" setting, the measured median server receipt age was 0.146 s, and both Power Burst round trips were about 0.30 s ([activation timing](traces/2026-12-07-energy/activation-timing.json)). The delay that actually applies is about 2.4 times the label. Every future measurement must record the observed receipt ages, not the label. The computed magnitudes below use one-way d ≈ 0.15 s.
+
+### What a Player sees now, by phase
+
+| Phase | Local feedback now | Authoritative result reaches the screen | Evidence |
+| --- | --- | --- | --- |
+| Normal Strike, drawn ball and `State` within 8 studs | Next frame: ring flash, Ball redirect, pulse, camera shake | About one round trip later. Accepted equal-time correction p95 2.138 studs. | Measured, 106 accepted (A/B run) |
+| Normal Strike, Ball 8 to 10 studs away (client 8, server 10) | Ring flash only; reads as a miss | When the server accepts, the Ball changes course a round trip later, slid or redirected. Max correction 23.466 studs. | Measured, A/B run |
+| Normal Strike during the local 0.4 s cooldown | Nothing | Nothing is sent | Confirmed (code) |
+| Q / X / button, Ball within 8 studs of the drawn ball | Next frame: slot shows Pending; the Ball keeps flying | Freeze about 0.30 s later. The Ball then jumps backward about incoming speed × d (computed: 9 studs at 60, 12.6 at 84). | Measured round trip, one sample; jump computed |
+| Q, Ball farther than 8 studs | Nothing; the slot keeps showing Ready | Nothing is sent | Confirmed (code) |
+| Release during the hold | Ring flash only | Launch about 0.30 s later. The Ball first appears about Power speed × d along its path (computed: 13.5 studs at 90, 18 at 120), and the trail is cleared. | Measured round trip, one sample; jump computed |
+
+The Pending state and the timed release are measured, single-sample fixtures from 2026-12-07. Missing presentation alone does not explain the developer's report that both Burst phases feel delayed: each phase really waits a full round trip and then shows a visible jump.
+
+### Confirmed causes
+
+1. **Out-of-range activation is dropped silently.** `CourtInputController.canActivateBurst` requires the drawn Ball within `Radius + ClientToleranceStuds` (8), so `requestPowerBurst` returns with no request and no feedback. Meanwhile `updateAbilityHud` shows Ready whenever Energy is full and the Ball is moving, whatever the distance. This contradicts [clarification](gameplay-rules.md#power-strike-clarification-2026-12-07) item 1 and PB-8, and is already recorded there as an implementation gap. *Confirmed (code).*
+2. **Q-to-freeze is a full round trip by design.** `Court.TryCapture` judges at receipt with no rewind, the approved prototype policy, and the client only shows Pending. *Confirmed (code); round trip measured once.*
+3. **Capture compares two different moments.** `StrikeService.judgeStrike` passes the position claimed at the press. `TryCapture` compares it with `self._Ball.Position` at receipt. At 60 to 84 studs/s and d ≈ 0.15 s, the Ball moves 9 to 13 studs between those moments, against a 10-stud reach. Whether a capture succeeds therefore depends on whether the Ball was approaching or leaving the Player, not on what they saw. *Mechanism confirmed (code); refusal rate unmeasured.*
+4. **The confirmed capture snaps the drawn Ball backward.** `CourtBallController.onCourtBallMessage` applies Capture through the capture branch: `setCourse(..., isBlended = false, math.huge)` at receipt. The drawn Ball was rendered at estimated server now, so it returns to where the server held it one delay earlier. *Confirmed (code); magnitude computed.*
+5. **Release is never predicted.** `predictStrike` returns `BallHeld` while `view.Capture` is set. `Court._ReleaseCapture` starts the new course at receipt (`StateTime` = server now). *Confirmed (code); round trip measured once.*
+6. **Release appears with a forward pop.** The same capture branch applies the Power Strike event unblended, advanced to receipt time. The trail is then cleared because the drawn Ball moved more than `TRAIL_BREAK_STUDS` (8) in one frame. Opponents see the same pop. *Confirmed (code); magnitude computed.*
+7. **A release clicked before the capture is confirmed is lost.** The Strike context's `CaptureId` is set only when the confirmed capture is applied (`setServerCourse`/`createView`). A Strike sent earlier carries no capture id, and `Court.TryStrike` refuses it as `CaptureBoundary` or `BallHeld`. The press also uses both the local and the server Strike cooldown. The brief's review requirement for pending release applies here. *Confirmed (code).*
+8. **Presses inside the local cooldown give no feedback.** `sendStrike` returns before `StrikeSent` when `strikeCooldown:TryUse()` fails, so no ring flash is shown. This also affects a release clicked within 0.4 s of a Normal Strike. *Confirmed (code); frequency unmeasured.*
+9. **A refused capture can disturb a pending Normal Strike.** A refused capture is answered by `CourtBallService.resolve` with a `Correct` carrying the current state. The client treats it as a Strike answer: it ends any Redirect and replays pending Strikes on the current state. A Strike clicked before that state loses its prediction (`BeforeCourse`) until its own answer arrives. It needs Q pressed within a round trip of a predicted Strike, which is rare. *Confirmed (code).*
+10. **The 8-to-10-stud band produces large slides.** A swing judged out of client reach but accepted by the server is unpredicted, then slid or redirected (A/B run: max 23.466 studs). This is the earlier "Ball suddenly moving quickly" report ([2026-12-05](playtest-log.md#2026-12-05-unpredicted-strike-after-a-backward-dash-02-step-9-follow-up)). *Measured.*
+11. **No-strike expiry restores incoming velocity.** `Court._ResumeCapture` restores `capture.IncomingVelocity`. The clarification requires the saved direction at the effective base speed, and PB-4's corrected criterion fails. *Confirmed (code); already recorded as a gap.*
+12. **The readability cues disagree with the reach.** The ring is `Strike.Radius` (6) wide and turns yellow from the drawn Ball. Prediction needs both the drawn Ball and `State` within 8; the server allows 10. The ring is conservative, but a yellow ring during a blend can still precede a `CourseOutOfRange` swing. *Confirmed (code); whether Players notice is unknown.*
+
+**Verified as resolved in the current source.** Course `StateTime` is separate from `SentTime`, and contact clocks are preserved (2A). The client cursor advances once to each target (2B). Pending inputs are identified, with no counter (3A). Context, course and geometry identity (3B) and pending rebuild (3C) are in place, and the Redirect has fixes A and B.
+
+**Still present, not changed by this review.** Rewind clamp: `TryStrike` clamps an older click to `MaxRewindSeconds` (0.2 s) silently instead of refusing it. It is traced as `rewindClamped`. It did not engage in the A/B run (max receipt age 0.187 s), but the poor profile will exceed it. Speed Tier: Normal Strike uses the Tier when the server processes it, while the client predicts from the replicated attribute. That gives a small, unmeasured error during the one delay after each 10 s checkpoint, already recorded under step 7. Dash: the claim allowance gets a dash's distance only after `RequestDash` is processed (`MovementGuard.authorizeDash`). A strike during a dash therefore depends on that request arriving first. Ordering across the two RemoteEvents is not verified, so slice 1 counts `Unreachable` decisions during a dash. No other Dash change is in scope.
+
+### Undefined behavior that needs a decision
+
+- **Release before acknowledgement** (cause 7). Options: keep refusing it; send it as a release of the pending capture request, naming the Q request's id, which the server stores with the capture; or hold it locally until confirmation, which adds latency. Recommended: name the pending request. It never falls back to a Normal Strike.
+- **A release clicked before expiry that arrives after it.** Today expiry wins at receipt (`StaleCapture`). Keep this unless slice 4's click-time release is approved. Even then, keep expiry winning, so a Resume already published is never undone.
+- **Capture ordering moment.** Release requires `clickTime >= capture.StartedAt`, the server acceptance time. If slice 5 judges capture at its click, the hold has to start at the capture click for ordering, while expiry still counts from acceptance.
+- **Missed activation.** The current policy, unchanged: a refusal costs nothing, and the single outstanding request plus the 8-per-second admission cap bound spam. Removing the proximity gate (slice 2) makes free far-away requests possible, so confirm this is acceptable.
+
+### Proposed slices, in order, each approved separately
+
+Every slice keeps server authority, adds no dependency and changes no tuning value. Feel stays a human playtest gate after each slice.
+
+1. **Diagnostics and baseline (no behavior change).**
+   - Extend Studio-only `StrikeTrace` to Burst phases. On the client, record per input: kind (Strike, Capture or Release), input time, a local gate result for every ignored press (Cooldown, NoContext, BurstOutOfRange, NotMoving, Pending, NoEnergy), the first-feedback frame, raw and drawn distances, confirmation receipt time, and the drawn-Ball jump on the frame a Capture, Release or Strike is applied.
+   - On the server, fill a Court trace for capture: the receipt-time Ball, its distance, and a read-only click-time distance from history, marked unavailable across a geometry change. For release, record the hold age and the margin to `ExpiresAt`.
+   - Extend `tools/summarize-strike-trace.luau` and add a moving-Ball fixture to `PowerBurstReproHarness`.
+   - Run baselines at labelled one-way 0, 30, 60 and 100 ms, then 150 ms with 100 ms jitter and 0.5% loss, recording the observed receipt ages. Include stationary and walking defenders, and Normal Strikes, captures and releases measured separately.
+   - Files: `CourtInputController`, `CourtBallController`, `StrikeService`, `Court`, `StrikeTrace`, `PowerBurstReproHarness`, the summarizer. *Tier: High.*
+2. **Immediate attempt feedback (client presentation, follows the approved clarification).**
+   - Remove the local proximity gate. An eligible Q (alive, in Court, context, full Energy, moving and unheld Ball, nothing pending) always sends a request and plays a placeholder attempt cue on the next frame. Out of range, the server refuses at no cost, and the slot shows a brief refusal state.
+   - Optionally, after slice 1 counts how often it happens: a subdued cue for a Strike pressed during the cooldown.
+   - No change to capture rules or Energy. Files: `CourtInputController`, `AbilityHud`/`AbilitySlot` states if needed. *Tier: Medium.*
+3. **Expiry speed (approved rule gap, not responsiveness).** On no-strike expiry, `_ResumeCapture` resumes in the saved direction at the effective base speed from `GetSpeeds()`. The owner-loss cancellation policy stays as it is. Update the harness assertion that expects incoming velocity, and verify PB-4. Files: `Court`, `PowerBurstReproHarness`. *Tier: Medium.*
+4. **Responsive release (changes the approved "release has no rewind" policy).**
+   - Server: a release starts its course at `max(clickClock, holdStart, now - MaxRewindSeconds)` from the held position, simulated forward to now as `TryStrike` already does, with Wall hits held. The range check is unaffected, because the Ball is stationary. The Tier stays the one at acceptance (E-3 unchanged), and expiry still wins at receipt.
+   - Owner client: once the capture is confirmed, predict the release from the held position at the click. This was already allowed in principle by the approved plan. Route the answer through the normal Strike answer path (blended, no duplicate pulse). A refusal restores the held or resumed state from its snapshot.
+   - Other clients: show the release from the held position with the Redirect's existing straight first leg, catching up along the line with no pop. Optionally also release before acknowledgement, if approved above.
+   - Files: `Court`, `StrikeService` (only if the request field changes), `CourtBallController`, `CourtInputController`. *Tier: Top to plan, High to implement.*
+5. **Capture timing (a decision between two options; needs slice 1's refusal rate first).**
+   - **A. Keep receipt-time capture.** Replace the backward snap with a short blend. Q-to-freeze stays one round trip, and cause 3 remains.
+   - **B. Judge capture at its click, as a Strike is judged (recommended if slice 1 shows real refusals).** Use the same rewind cap and generation, geometry, capture-boundary and `Stale` floors, and keep refusing while a miss or goal is pending, so a capture never saves a goal. Hold the Ball at its click-time position and discard the later history and pending hits, as a Strike does. Expiry counts from acceptance.
+   - With B, the client freezes the Ball provisionally on the next frame, only when the drawn Ball and `State` are both within 8 studs. The provisional freeze stays distinct from the confirmed one: the slot shows Pending, not Active. A refusal resumes the Ball through the straight first leg.
+   - **Cost of B:** opponents see the Ball move back to the capture point by about speed × (both delays), roughly 25 studs at 84 studs/s on the 60 ms label. This favours the actor, the same trade-off a Strike already makes.
+   - Files: `Court`, `StrikeService`, `CourtBallController`, `CourtInputController`. *Tier: Top.*
+6. **The unpredicted band and the cues (a decision; client presentation only).** For the Player's own accepted unpredicted Strike, use the straight-leg turn from the drawn Ball instead of an unbounded slide. Decide whether the ring's in-range cue should use the prediction reach (8) rather than `Radius` (6), and the same both-in-reach rule as `predictStrike`. Server reach and tolerances stay unchanged. *Tier: Medium.*
+7. **Human acceptance (no code).** A 3- or 4-Player human rally at the recorded profile, on PC, gamepad and touch. Check the Redirect handover (finding 2), Ball readability at Tiers 0 to 4 (the Ball is a fixed 3 studs; the 0.4 s trail is 16 to 48 studs long), and whether refusals read as misses. Record the results in the playtest log, and tune only after this review.
+
+Slices 2 and 3 are independent of the decisions. Slice 4 is useful without slice 5. Slice 5 waits for the slice 1 data.
+
+### Proposed measurable targets (for approval; baselines from slice 1)
+
+| Target | Proposed bound | Current |
+| --- | --- | --- |
+| Local cue after each sent Strike, Q or release | Next rendered frame | Strike yes; Q only within 8 studs; release only the ring flash. Slice 1: a sent Q or release reached its first feedback frame in 1 to 52 ms (client at about 15 fps); presses dropped by a local gate send nothing and show nothing |
+| Predicted Normal Strikes accepted, 60 ms label, stationary and walking | ≥ 99% | 96/96 stationary (2026-12-06). Slice 1: 3 or 4 per cell, all Struck at every label and the poor profile, stationary only; too few for a rate |
+| Accepted equal-time correction, Normal Strike and release | p95 ≤ 2 studs | Normal 2.138 (2026-12-06). Slice 1: raw error 1.74 to 2.04 at every label (not network-driven); release not computed |
+| Excess one-frame movement on accepted actions, owner and opponents | p95 ≤ 2 studs (no visible snap or pop) | Normal max 6.680. Slice 1 owner jumps: Capture 3.0 to 9.3, Resume 4.8 to 9.4, release 8.5 to 18.3 (labels 0 to 100), release 26.8 to 30.8 (poor); opponents not measured |
+| Release launch, in-reach owner | Next frame (slice 4) | Not predicted. Poor profile: the release was applied 0.27 to 0.32 s after the server sent it; full click-to-apply not extracted |
+| Capture freeze, predicted | Next frame, with false predictions ≤ 2% and confirmed position within 2 studs (p95), if B | Not predicted. Capture applied 0.22 to 0.34 s after the server sent it in the poor profile (one 0.706 s jitter spike). Slice 5: in the recorded cells, 92 of 92 unforced freezes on the next frame were confirmed; gap p95 ≤ 1.07 studs at the labels and the inherited profile, 3.64 max on the poor profile (rewind limit); refusals forced only |
+| In-reach captures refused as `OutOfRange` (drawn and `State` ≤ 8 studs at the press) | ≤ 5% | Slice 1, Ball leaving, press at 3.2 to 4.5 studs: 3/3 at the 60 and 100 labels, 4/4 poor; refused at 11 to 13 studs at receipt. Approaching captures: none refused. Slice 5: leaving captures accepted 20/20 at the 60 and 100 labels, 10/10 at 0, 8/8 inherited, 12/12 poor; at receipt the Ball was 10.6 to 12.7 studs away at the 60, 100 and inherited cells, 9.5 to 11.0 poor and 8.0 to 9.0 at label 0 |
+| Duplicate one-shot effects per accepted action | 0 | Unmeasured (slice 1 did not instrument effects) |
+| Poor profile | Refusal reasons reported, rewind-clamped expiry separately; no pass claimed | Run once with Speed 40 and a 0.7 s flight, so not comparable to the labels; reasons in the slice 1 record. No pass claimed |
+
+**Assumptions.**
+- The 2026-12-07 activation and release timings are single fixture samples.
+- Computed magnitudes assume d ≈ 0.15 s and constant speed between bounces.
+- Slices 4 and 5 change approved timing policies, the "no capture or release rewind" rules. They are proposals, not gaps.
+- Approved Energy, range, hold, cost and speed values are untouched.
+- The roadmap marker and the brief are left as they are. Update the relevant docs only after each decision.
+
+### Slice 1 record (2026-12-11): diagnostics and baseline, implemented
+
+Approved by the developer on 2026-12-11. Studio-only diagnostics and a fixture; no gameplay rule, tolerance, remote or tuning changed. Results and limits are in the [playtest log](playtest-log.md#2026-12-11-slice-1-ball-interaction-baseline).
+
+**Built.**
+- `StrikeTrace`: `CourtTrace` gained `ReceiptDistance`, `SampleFloor`, `HoldAge`, `HoldRemaining` and `ClickAfterCapture`.
+- `Court`: read-only `TraceCaptureSample` mirrors `TryStrike`'s rewind and floor arithmetic for a capture (keep the two in step) and runs before `TryCapture` clears history. `TryStrike` records hold age, margin to `ExpiresAt` and the click's offset from the capture for a release.
+- `StrikeService`: the decision line carries `action` (Strike, Capture or Release) and the new fields.
+- `CourtInputController`: `getBurstBlock` returns the reason a Q is ignored (same conditions as before), logged as `C gate`; sent presses log `C feedback frameMs`; Strike gates log their reason; a `BurstSent` signal feeds the ball view.
+- `CourtBallController`: `C burst` logs raw and drawn distances at the press; `C message` for an applied Capture, Release or Resume logs the drawn Ball's `jump`; settle traces cover those applications.
+- `PowerBurstReproHarness`: `prepareMoving` and `runMovingTrialsAsync` seed a straight, wall-clear flight toward or away from the Player and click a Strike, Capture or Release at a chosen distance. Play-mode only; stationary Player.
+- `tools/summarize-strike-trace.luau`: per-action sections (`Actions.Strike`, `Capture`, `Release`), `LocalGates`, `AppliedJumpStuds`, `AppliedExcessMoveStuds`, reach at receipt versus at click, hold fields and first-feedback frame. The parser now stops at the closing quote of a JSONL line, which fixes `PeakExcessMoveStuds` reading no samples (its field was last on its line). Legacy keys of the committed 2026-12-06 capture are otherwise unchanged.
+
+**Assumptions.**
+- The server logs the click-time distance only as a diagnostic; admission still uses the receipt-time Ball.
+- A label of 0 ms observed about 0.075 s each way, so labels are not observed ages; results quote observed ages.
+- The summarizer's new sections were checked against a hand-written sample and the unchanged legacy keys of the old capture. They have not been run on a full capture of the new lines; the numbers in the playtest log were read from Studio logs directly.
+
+**Not measured.** Walking or dashing defenders, an opponent's view of a capture or release, duplicate effects, a human press, Free Battle and real network conditions.
+
+**Reading the baseline.** One finding changes the plan's emphasis: a Ball leaving the Player is refused at capture whenever the round trip carries it past the server reach, although the press was 3 to 5 studs away (cause 3 observed, not inferred). The leave cases include one wall bounce, so their distances are indicative. The constant raw error of about 1.8 studs on Normal Strikes at every label also needs an explanation before its target is judged, probably the fixed client-to-server clock mapping. It is a hypothesis, untested.
+
+### Slices 4 and 5 plan (2026-12-11): responsive release and capture timing, decisions approved
+
+Planning only, approved for planning on 2026-12-11; no code changed. **Decisions D1 to D4 approved by the developer on 2026-12-11 as recommended** (see the end of this section). Implementation of each step still needs its own go-ahead. Both slices change approved timing rules in [the Power Burst proposal](gameplay-rules.md#power-burst-activation-proposal-05-step-2-2026-12-06-pending-approval) (Range: "no extra capture reach or rewind"; Timing tradeoff; PB-3 and PB-4 wording). Those rules change in step with each implemented slice, not before. Values (reach 6 + 4, hold 1.0 s, cost, speeds, `MaxRewindSeconds` 0.2) stay as they are.
+
+**What the source does now (read 2026-12-11).**
+- `Court.TryCapture` compares the Player's click-time position claim with the Ball at receipt (`self._Ball.Position`), freezes it there and stamps `StartedAt` and `ExpiresAt` at receipt. `_CaptureBoundary` clears history and advances the course.
+- `Court._ReleaseCapture` launches from the held position at receipt: `BallStruck` carries `StateTime` = receipt. It refuses a release clicked before `StartedAt` (`StaleCapture`), so a release pressed before the capture was confirmed cannot work even if it named the capture.
+- `StrikeService.judgeStrike` validates the position claim at receipt for both paths and passes `rewindSeconds`, which `TryCapture` ignores.
+- The client applies every Capture, Resume and Power release in the `CourtBallController` capture branch through an unblended `setCourse`, clearing `Pending`: the drawn Ball jumps (3 to 18 studs measured, 27 to 31 on the poor profile). Nothing is predicted. `CourtInputController` sends a release only with a known `CaptureId`; a Strike pressed while the capture is pending goes out as a Normal Strike and gets `BallHeld`.
+- `CourtBallService.resolve` answers a refusal with a `Correct` carrying the current snapshot and `Capture`.
+
+#### Slice 5: capture timing (decision D1)
+
+**Option B, judge the capture at its click (recommended).** The slice 1 data shows option A cannot fix the measured refusals: every leaving capture at the 60 and 100 ms labels and the poor profile was refused at 11 to 13 studs, after a press at 3 to 5.
+
+Server (`Court.TryCapture`, `StrikeService`):
+1. Pass `rewindSeconds` and `clickTime` to `TryCapture`. Apply the `TryStrike` admission in the same order: `ClockDiscontinuity` for a click before `_LastClockResetAt`; `CaptureBoundary` for a click before `_CaptureBoundaryAt`; `sampleClock = max(min(Clock, Clock + Accumulator - rewind), GenerationClock, GeometryClock)` with the same 0.2 s clamp; `Stale` if `sampleClock < _LastStrikeClock`; `NoHistory` if `_GetBallAt` has nothing. Factor the shared sample arithmetic into one private helper that `TryStrike`, `TryCapture` and `TraceCaptureSample` all call, so the three cannot drift.
+2. Keep refusing while a miss or goal is pending (`Missed`), as the activation table says: a capture never saves a goal. Keep the `StaleContext` course check.
+3. Range: the click-time Ball against the click-time claim (reach unchanged at 10).
+4. Spend Energy only after every check, as now.
+5. Accept: hold at the click-time Ball position. Discard history and pending Wall hits after the sample clock, as an accepted Strike does; pending hits before it still commit. Record the hold as a stationary course at the sample clock (the existing boundary, but at `strikeClock`), then set `_Ball` to it.
+6. `StartedAt` becomes the click (`ClockOrigin + strikeClock`), used only as the floor a release may not precede. `ExpiresAt` stays receipt + 1.0 s: the rule "starting on server acceptance" holds, and the owner never loses hold time to latency. `IncomingVelocity` is the sampled velocity.
+7. `_CaptureBoundaryAt` stays at receipt: a Strike clicked before the server knew of the capture is refused, as now. First valid capture processed wins, as now.
+
+Owner client (`CourtInputController`, `CourtBallController`):
+1. On an eligible Q, freeze the drawn Ball provisionally on the next frame, but only when the drawn Ball and `State` are both within the client reach (8) at the click and no predicted Normal Strike is unanswered (which also removes cause 9 for this path). Otherwise send without freezing, as now. Keep a snapshot of `State` and `CursorTime` for rollback.
+2. The slot stays Pending, not Active, until confirmation (the provisional freeze is not a confirmed success). Ignore Bounce, WallHit and Miss on the replaced course while frozen, as for a pending Strike.
+3. Confirmation (own `Capture`): blend the small remaining gap (expected about the 1.8-stud raw error); no jump.
+4. Refusal (`Correct` or `StrikeResult`): restore the snapshot advanced to now and apply the server course through the straight-first-leg Redirect, not a slide. Another Player's accepted Strike while frozen means the capture will be refused: apply it at once.
+
+Other clients: apply a confirmed capture with a blend instead of the snap. They see the Ball pulled back by about its speed × (owner's outbound + their inbound delay), about 25 studs at 84 studs/s on the 60 ms label. This favors the actor, the same trade-off a Normal Strike makes. Presentation may read it as the paddle's pull; VFX is not part of this slice.
+
+**Option A, keep receipt-time capture.** Only replace the snap with a blend. Q-to-freeze stays a round trip and leaving captures stay refused under latency (cause 3). Choose A only if a capture judged earlier than its receipt is unacceptable as a rule.
+
+#### Slice 4: responsive release (decisions D2 to D4)
+
+Server (`Court._ReleaseCapture`):
+1. Start the release at `releaseClock = max(clickClock, holdStartClock, Clock + Accumulator - MaxRewindSeconds, GeometryClock)` from the held position. With option B, `holdStartClock` is the capture's sample clock; with A, the receipt-time boundary. Keep the claim, range (stationary Ball), aim cone, cooldown and capture-id checks. The Tier is the one at acceptance (E-3 unchanged).
+2. Simulate from `releaseClock` to now with `TryStrike`'s loop: record events, hold Wall hits, handle a Miss. Set `_LastStrikeClock = releaseClock`; keep `_CaptureBoundaryAt` = receipt. Fire `BallStruck` with the release state and `StateTime = ClockOrigin + releaseClock`.
+3. The release floor becomes the capture's click (`StartedAt` in step 6 above) rather than its receipt. PB-3 still holds: only a request carrying this capture id can release it, and only one clicked after the owner's Q.
+
+Owner client:
+1. With a confirmed capture of their own, a Strike press predicts the release from the held position at the click: same aim resolution, Power speed from the replicated Tier, reach check against the drawn and held Ball. Record it as a predicted `Pending` entry, mark the release on the HUD, and pulse once.
+2. Route the answer through the normal Strike-answer path, not the capture branch: `predictedHere` blends it with no second pulse. A refusal `Correct` with a `Capture` restores the hold, blended; without one (expired), applies the resumed course.
+3. D2, the expiry race: the server keeps "expiry wins at receipt" (PB-4). The owner does not predict a release clicked within an estimated one-way delay of `ExpiresAt` (from recent message ages), so a late press is sent unpredicted instead of predicted and then reversed. **Alternative D2b:** judge a release clicked before `ExpiresAt` at its click, undoing a Resume less than 0.2 s old, as a Strike saves a miss. It is fairer to a press made while the timer showed time left, but it changes PB-4 and adds a rewind across the Resume; I recommend deferring it until human testing shows late releases matter.
+
+Other clients: a Power release goes through the existing Redirect for another Player's Strike: the drawn Ball leaves the held position along the release direction and catches up along that line, with no pop. Its gap is 90 studs/s × (owner outbound + observer inbound), about 26 studs on the 60 ms label. Above `REDIRECT_MAX_GAP_STUDS` (40, reached on the poor profile) it falls back to the slide, as Normal Strikes already do.
+
+**D3, a release pressed before the capture is confirmed (cause 7, observed once).** Recommended: the owner client queues one Strike pressed while its capture is pending, keeping its aim. On confirmation it sends it as the release, with click time and position taken at sending. That keeps the server's rewind clamp honest (a 0.2 s cap would otherwise turn a queued press into a 20-stud correction) and needs no new remote field or cross-remote ordering assumption. With the provisional freeze (B), the Player sees freeze, then launch on confirmation, at most a round trip after Q. On refusal the queued press is dropped, and the refusal cue (slice 2) covers it. Alternative: send it as a Normal Strike with its original click time, which the server would usually refuse as out of range or past the clamp.
+
+**D4, observer cost.** Both slices move the visible Ball for opponents by speed × the actor's outbound delay. That is the same trade a Normal Strike already makes. Accept it, or keep the old timing for opponents only (option A for captures, the current release start). I recommend accepting it: it is what makes the actor's press count where they saw the Ball.
+
+#### Order, files and tiers
+
+Each step is one reviewable change with its Studio check:
+
+1. **4a, server release start and observer routing.** Files: `Court`, `CourtBallController`; harness assertions. Fixes the forward pop for everyone. Tier: High.
+2. **4b, owner release prediction and the D2 guard.** Files: `CourtBallController`, `CourtInputController`. Tier: High.
+3. **5B-server, capture judged at click,** with the shared sample helper. Files: `Court`, `StrikeService`, harness. Tier: High, reviewed at Top.
+4. **5B-client, provisional freeze, rollback and observer pull blend.** Files: `CourtBallController`, `CourtInputController`, HUD state only if Pending needs no change. Tier: High.
+5. **D3, queued release.** Files: `CourtInputController`, plus `Court`'s release floor if not already moved in 4a. Tier: Medium.
+
+Steps 1 and 2 do not depend on D1. Docs updated with each step: the [gameplay rules](gameplay-rules.md) Range, Timing tradeoff, PB-3 and PB-4 entries, the [prediction brief](wreck-ball-prediction-brief.md) and this section.
+
+#### Acceptance (moving fixture, then two clients; labels 0, 60 and 100 ms and the poor profile)
+
+| Check | Target |
+| --- | --- |
+| Leaving capture pressed with drawn Ball and `State` ≤ 8 studs | Accepted ≥ 95%, at least 20 trials per cell at the 60 and 100 labels |
+| Provisional freeze (B) | Next rendered frame; confirmed position within 2 studs (p95); false freezes ≤ 2% |
+| Owner release | Launch on the next rendered frame; accepted equal-time correction p95 ≤ 2 studs; excess one-frame move p95 ≤ 2 studs |
+| Observer release | Excess one-frame move p95 ≤ 2 studs while the gap ≤ 40 studs; larger gaps slide, and the count is reported |
+| Observer capture pull-back | No teleport; largest one-frame move reported per frame rate and judged in slice 7 |
+| Queued release (D3) | Sent exactly once and accepted when in reach; dropped on refusal |
+| Regression | PB-1 to PB-8, E-1 to E-4, and Normal Strike acceptance at the 60 ms label unchanged |
+
+**Risks.**
+- B sends the capture's history rewind through the same code as Strikes, so a mistake affects both. The shared helper and the existing Strike fixtures guard it.
+- An observer's 25-stud backward pull is new presentation and may read badly; slice 7 judges it.
+- D3 makes a queued release launch later than pressed: honest, but slower than an unqueued one.
+- Fixture results remain scripted; human feel needs slice 7.
+
+**Decisions (approved 2026-12-11, all as recommended):**
+- **D1:** option B. A capture is judged at its click, like a Strike (same 0.2 s rewind clamp and refusal floors, still refused while a miss or goal is pending). The 1.0 s hold still counts from server acceptance.
+- **D2:** expiry wins at receipt (PB-4 unchanged). The owner does not predict a release pressed within about one one-way delay of the hold deadline. D2b (judge a release at its click across a Resume) is deferred until human testing shows late releases matter.
+- **D3:** a Strike pressed while the capture is pending is queued once and sent as the release on confirmation, with click time and position taken at sending. It is dropped on refusal.
+- **D4:** accept that opponents see the Ball move by its speed times the actor's outbound delay on captures and releases, the same trade-off a Normal Strike makes. Slice 7 judges how it reads.
+
+Steps 4a, 4b and 5 (5a and 5b together) were built on 2026-12-11 (records below). The rules text in `gameplay-rules.md` changes with each step as it ships.
+
+#### Slice 4a record (2026-12-11): server release start and observer routing, built, verified in Studio with scripted clients
+
+Checked with selene, stylua, a Rojo scratch build and `git diff --check`, then run in Studio with two scripted clients at labels 0, 60 and 100 ms, the poor profile and the inherited profile. Results and limits are in the [playtest log](playtest-log.md#2026-12-11-slice-4a-release-start-and-observer-routing-verified-with-two-scripted-clients). Scripted fixtures only: no human verdict. **The observer excess target (p95 ≤ 2 studs) was not met** at the clients’ 15 fps, and gaps over 40 studs slid (every release at the 100 label, half on the poor profile). Leave 4a unshipped to players until 4b: the owner’s own, still unpredicted release now jumps about 10 studs further (25 to 28 against 15 in the slice 1 baseline), since the server release starts earlier than receipt.
+
+**Built.**
+- `Court._ReleaseCapture` starts the Power Strike at `releaseClock = max(clickClock, capture.HoldClock, Clock + Accumulator - MaxRewindSeconds, GeometryClock)` from the held position, steps it to the Court clock as `TryStrike` does (events recorded, Wall hits held, a Miss handled and sent as a `BallEvent`), sets `_LastStrikeClock = releaseClock`, and fires `BallStruck` with `StateTime = ClockOrigin + releaseClock` and the Tier at acceptance. `clickClock` is capped at the Court clock, and a NaN click counts as no rewind. History restarts at the release (the held course ends there). `_CaptureBoundaryAt` is the release's receipt, so a Strike clicked before it is still refused as `CaptureBoundary`. A trace table, if given, gets `UsedRewind`, `SampleClock` and `StrikeClock`, so `rewindClamped` reports for a release.
+- `CaptureState.HoldClock` is the Court clock at capture receipt. The refusal of a release clicked before `StartedAt` (`StaleCapture`) is kept, so `clickClock >= HoldClock` always holds today. `HoldClock` is the floor slice 5 needs when `StartedAt` becomes the capture's click; the `max` already carries it.
+- Unchanged: range against the held Ball, aim and cone, Strike cooldown, capture id, expiry winning at receipt (`_UpdateCapture` runs first), Energy (a release grants none), and every tuning value.
+- `CourtBallController`: another Player's Power release (a `Strike` event with `PowerStrikeTier`, no `Capture`, and neither the origin nor the held owner this Player) skips the capture branch. It clears `view.Capture`, advances `CaptureBoundaryCourseId`, and goes through the ordinary Strike path: blended `setCourse`, then the Redirect from the drawn Ball's position along the release velocity, with the same pulse and shake. A gap over `REDIRECT_MAX_GAP_STUDS` slides, as for a Normal Strike. The settle trace is labelled `PowerStrike` and the message line gains `power`. The owner's own release still goes through the capture branch (4b changes that).
+- `UsedRewind` in the release trace is the request’s age capped at the rewind limit, as `TryStrike` reports it, so `rewindClamped` is true only when the cap engaged.
+- `PowerBurstReproHarness.checkRules`: new assertions that a release clicked 0.01 s after the capture starts at that click and is carried forward (`BallStruck` `StateTime`, position equals speed times the carried time), and that an old release starts at the rewind limit. The fixture steps the Court clock without real time passing, so these cases do not need a latency profile.
+
+**Assumptions.**
+- The observer's drawn Ball is at the held position at the release (the capture branch drew it there), so `drawnAtReceipt` is the release origin. A late-joined observer who missed the capture draws from wherever its Ball is, as for any Strike.
+- Because the observer now sees the Ball leave the held spot and catch up, its drawn path is a straight first leg, and the trail is no longer cleared at the release.
+- `CourtBallMessage` is unchanged: no field distinguishes a release from a Strike, and the client infers it from `PowerStrikeTier`.
+
+**Still open.** The observer excess target at a normal frame rate; whether `REDIRECT_MAX_GAP_STUDS` (40) should rise, since a Power release crosses it near the 100 label (a tuning decision, not made); the full PB-1 to PB-8 and Normal Strike acceptance regression (only the rules fixture and 3 Normal Strikes were run); and the owner jump, which 4b removes.
+
+#### Slice 4b record (2026-12-11): owner release prediction and the D2 guard, built, verified in Studio with scripted clients
+
+Client only: no server, remote, message-format or tuning change. Checked with selene, stylua, a Rojo scratch build and `git diff --check`, then run in Studio with two scripted clients at labels 0, 60 and 100 ms, the poor profile and the inherited profile, plus the D2 guard at the 60 label. Results and limits are in the [playtest log](playtest-log.md#2026-12-11-slice-4b-owner-release-prediction-and-the-d2-guard-verified-with-two-scripted-clients). Scripted fixtures only: no human verdict. The owner's predicted release met the excess target (owner `peakSpeedExcess` at most 0.19 studs) and matched the server exactly (`rawError` 0.000) whenever the request was younger than the 0.2 s rewind limit. With 4b in place, the owner jump that kept 4a from shipping is gone.
+
+**Built.**
+- `CourtBallController.predictRelease`: when this Player's own capture is held, a Strike press is checked in order: an unanswered predicted release (`ReleasePending`), cursor time (`OutsideCursorTime`), the D2 guard (`NearExpiry`), root and range against both the drawn and held Ball (`NoRoot`, `OutOfRange`), and aim (`InvalidAim`). A press that passes launches the Ball on the next frame: the held position, the Power velocity for the Tier the client sees, `CursorTime` at the click, Offset zeroed, the Redirect cleared and `view.Capture` cleared locally, with one pulse and camera shake. Another Player's capture still returns `BallHeld`. A Normal press while a predicted release is unanswered is not predicted (`ReleasePending`).
+- `redirectState` takes the speed key (`Strike` or `PowerStrike`) from the same `BallSpeedTiers.speeds`.
+- `PendingStrike.IsRelease` is set when the press was sent with this Player's capture, read before predicting. `replayPending` never replays a release (reason `Release`), because the server judges any request carrying a capture id as a release (PB-3).
+- `onCourtBallMessage` routes every Power release (a `Strike` event with `PowerStrikeTier` and no `Capture`) through the ordinary Strike path, the owner's included: a predicted release gets the blended Strike answer, and an unpredicted one (D2 guard, out of reach) gets the Redirect from the held spot, as for an observer. In the capture branch, a `Resume` or a `Correct` carrying a `Capture` that arrives while a predicted release is pending is a rollback: `setCourse` is blended with no distance limit instead of applied unblended. The message trace gains `rollback`.
+- The D2 guard estimate: `view.RecentAges` keeps the last 8 `received - SentTime` values of applied events, and the estimate is their maximum (0 with no samples). A press with `clickTime + estimate >= capture.ExpiresAt` is sent unpredicted.
+- `traceStrike` reads `action` (`Release` or `Strike`) before predicting, since a predicted release clears `view.Capture`. The settle trace after a predicted release is labelled `PredictedRelease`.
+- `peakSpeedExcess` in the settle trace is the drawn one-frame move minus the State's speed times the frame time. `peakExcessMove` is kept, but it overstates: it compares against the raw move between frames, which a message arriving between frames has already shifted.
+- `CourtInputController.notePredictedRelease` shows `Released` at the press and remembers the request id, so the confirming `CourtBall` message does not flash it a second time. The id resets with the Court or generation.
+
+**Assumptions.**
+- The D2 guard measures the server-to-client delay and treats the link as symmetric. Taking the largest recent age covers ordinary jitter; an outbound spike or loss retransmission longer than that (0.586 s once on the poor profile) still lets a predicted release be refused and rolled back.
+- The client uses the Tier it sees at the click; the server uses the Tier at receipt (E-3). Across a Tier checkpoint the prediction is wrong by the speed difference, corrected by the blended answer.
+- When the request is older than the rewind limit, the server starts the release at the limit, not at the click, so the predicted Ball leads the server's by its speed times the excess age (9.4 studs once on the poor profile). The blended answer absorbs it.
+
+**Still open.** The rollback slide after a refused predicted release: blended, it still moved up to 19.3 studs in one frame at 15 fps at the D2 boundary, and it needs a human verdict and a normal-frame-rate run (slice 7). An observer whose reach the Power Ball enters at once slides instead of redirecting (`getRedirectDeadline` returns nil), which is the seat geometry of the fixture, not a regression. The queued release before confirmation (D3) and capture timing (slice 5) are not built. The full PB-1 to PB-8 regression and walking or dashing owners were not run.
+
+#### Slice 5 record (2026-12-11): capture judged at its click (D1), built, verified in Studio with scripted clients
+
+5a (server) and 5b (client) were built together. 5a alone would have made the owner's backward snap larger, because the confirmed hold is now earlier than receipt. Checked with selene, stylua, a Rojo scratch build and `git diff --check`. Then run in Studio: the rules fixture, and two scripted clients at labels 0, 60 and 100 ms, the poor profile and the inherited profile. Results and limits are in the [playtest log](playtest-log.md#2026-12-11-slice-5-capture-judged-at-its-click-verified-with-two-scripted-clients). Scripted fixtures only, at about 15 fps; no human verdict. No tuning value, remote, message format or dependency changed.
+
+**Built: server.**
+- `Court._GetSampleClock(rewindSeconds)` holds the rewind and floor arithmetic: the 0.2 s cap, NaN treated as no rewind, and the generation and Panel-change floors. `TryStrike`, `TryCapture` and `TraceCaptureSample` all call it, so they cannot drift apart. TryStrike's behavior is unchanged.
+- `TryCapture` gains `rewindSeconds` and `clickTime`, passed by `StrikeService.judgeStrike`. Admission order:
+  1. `NotLaunched`.
+  2. `BallHeld`.
+  3. `StaleContext`.
+  4. `Eliminated`.
+  5. `ClockDiscontinuity`: a click before the last reset, or a stalled clock.
+  6. `CaptureBoundary`: a click before `_CaptureBoundaryAt`.
+  7. `Missed`: a miss or goal is pending, whenever the click was.
+  8. `NotLaunched`: a relaunch is pending or the Ball is stopped.
+  9. `Dead`.
+  10. `Stale`: the sample is before `_LastStrikeClock`.
+  11. `NoHistory`.
+  12. `OutOfRange`: the Ball at the click against the claim; reach unchanged.
+  13. Energy is spent last.
+- On acceptance:
+  - Pending Wall hits after the sample are discarded.
+  - The Ball is held at the sampled position.
+  - The capture fields are set: `HoldClock` = sample clock, `StartedAt` = `ClockOrigin + HoldClock`, `ExpiresAt` = receipt + 1.0 s, and `IncomingVelocity` = the sampled velocity.
+  - `_CaptureBoundary(holdClock)` records the hold course at the sample. `_CaptureBoundaryAt` stays at receipt.
+  - `CaptureChanged` carries `StateTime` and the trace stamp at the sample.
+- `_ReleaseCapture` is unchanged. Its `StaleCapture` floor and `HoldClock` start now read the click-based values.
+- `PowerBurstReproHarness.checkRules`:
+  - Its seed clears `_LastClockResetAt`.
+  - New cases: hold at the click position; `StartedAt` and `HoldClock` at the sample; hold counted from acceptance; a leaving Ball in reach at the click but out at receipt is accepted; the rewind limit; `CaptureBoundary`; `Missed` for a click before a pending miss; `Stale`; Wall hits after the click discarded and earlier ones kept.
+
+**Built: client (`CourtBallController`).**
+- `View.Provisional` holds the course at a Q press (position, velocity, click time, course id, request id and a 1 s timeout). It is cleared on a new generation.
+- `onBurstSent` now always runs `predictCapture`. The press is not frozen, and the reason is given, for:
+  - `BallHeld` or `CapturePending`;
+  - `OutsideCursorTime`;
+  - `Stopped`;
+  - `StrikePending`: any unanswered Strike, predicted or not;
+  - `NoRoot`;
+  - `OutOfRange`: the drawn Ball is more than 8 studs away;
+  - `CourseOutOfRange`: `State` is more than 8 studs away.
+
+  Otherwise `State` stops in place, and any Redirect is handed to the blend, so the drawn Ball stops where it is drawn and settles onto the freeze point. The `C burst` trace logs the reason, and a `ProvisionalCapture` settle trace starts.
+- While frozen, a Bounce, WallHit or Miss on the frozen course is ignored (`ignored=ProvisionalCapture`). Any other event ends the freeze, and `C provisional` logs the outcome:
+  - **Confirmed:** this Player's own `Capture`. The trace logs the gap from the frozen `State` to the server hold.
+  - **Refused:** a `Correct` or `StrikeResult` answering the request.
+  - **Superseded:** any other change of course, which means the capture will be refused.
+  - **Timeout:** no answer.
+- A refusal that carries a course is applied, and then a Redirect flies the Ball from the frozen spot. A refusal with no course, or a timeout (which also requests a Sync), restores the frozen course carried to now and flies the same way. Both use the new `startRedirect`, the old Strike Redirect setup moved into one helper. Gaps over 40 studs slide.
+- The capture branch blends a `Capture` event for every viewer, the owner included, with no distance limit. Any Redirect is dropped first, so it cannot fly past the held Ball. `Resume` and the 4b rollback are unchanged.
+- `renderStep` draws a provisional freeze as stopped but not missed: normal color and no trail. Gold stays for a confirmed hold. The Burst slot stays `Pending` through `CourtInputController`'s existing `pendingBurst`. Only the `BurstSent` comment changed there.
+
+**Changes from the approved plan.**
+- The freeze also waits for an unanswered *unpredicted* Strike (`StrikePending`), not only a predicted one, so a refusal's `Correct` cannot replace the course it stands on.
+- A Miss is ignored while frozen, as the plan listed. The reason is that the server refuses a capture while a miss is pending, so the refusal's `Correct` brings the state, without the goal camera shake.
+- The "Superseded" outcome and a 1 s client timeout were added, so a freeze always ends.
+
+**Assumptions.**
+- First valid capture processed wins. A Strike processed before the capture changes the course, so the capture is refused as `StaleContext`, even one clicked after the Q.
+- The client freezes at `State` at the click, its estimate of the server Ball. The constant raw error of about 1 stud (0.85 to 1.18 at the labels) is what the confirmation blends.
+- Above the rewind limit the server samples later than the click, so its hold is ahead of the freeze by speed times the excess age (gap up to 3.64 studs on the poor profile).
+
+**Still open.**
+- The poor-profile confirm gap is above the 2-stud target because of the rewind limit.
+- The rollback after a refused freeze was exercised only by a forced `Missed` (3 trials); `StrikeResult`, Superseded and Timeout were not observed live.
+- No human verdict on the observer pull-back or the freeze, at a normal frame rate.
+- Walking or dashing owners were not tested.
+- The queued release (D3) was built after this slice (see the D3 record below).
+- The PB-4 expiry-speed gap (slice 3) is untouched.
+
+#### D3 record (2026-12-11): queued release, built, verified in Studio with scripted clients
+
+Client only, `CourtInputController`: no server, remote, message-format or tuning change. The server's release floor already uses the capture's click (slice 5), so a release sent at confirmation is judged like any other. Checked with selene, stylua, a Rojo scratch build and `git diff --check`, then run in Studio with two scripted clients at the 60 ms label and the inherited profile. Results and limits are in the [playtest log](playtest-log.md#2026-12-11-d3-queued-release-verified-with-two-scripted-clients). Scripted fixtures only: no human verdict.
+
+**Built.**
+- `sendStrike` keeps a Strike instead of sending it when `pendingBurst` is set, the strike context does not yet name this Player's capture, and the press is not a Studio fixture with a send delay. It keeps the first aim only (`queuedReleaseAim`) and logs a `gate` line with reason `QueuedUntilCapture`. It spends no cooldown and fires no `StrikeSent`, so nothing is predicted at the press.
+- The `CourtBall` listener answering the pending Power Burst request records the capture id (`confirmedCaptureId`) on this Player's own `Capture`, and drops the queue on any refusal. `updateAbilityHud`'s 2 s pending timeout and `setStrikeContext`'s change of Court or generation also drop it.
+- `sendQueuedRelease` sends the queued aim through `sendStrike` once `confirmedCaptureId` equals `context.CaptureId`. It is called from the listener and from `setStrikeContext`, because `CourtBallController` (which sets the context's capture id) and the listener may hear the `Capture` in either order. The release is then an ordinary slice 4b release: cooldown at sending, click time and position taken then, predicted from the held position.
+
+**Assumptions.**
+- A Strike pressed while the capture is pending is treated as the intended release, whether or not a Normal Strike would have been in reach; the server still judges reach, aim and cooldown on the release.
+- A queued press launches later than pressed (confirmation round trip), as the plan noted; the owner sees the Ball frozen provisionally in between.
+- A refused capture shows its usual refusal notice only; nothing says the queued press was dropped.
+
+**Still open.** No human verdict. The one `StaleContext` seen (inherited profile, trial 5) coincided with a Match change in the fixture and was not isolated. A queued press while a Dash, a walk or a poor profile is in progress was not tested.
+
+#### Expiry resume decision (2026-12-11): decided in the slice 7 playtest, not yet built
+
+In the slice 7 playtest ([log](playtest-log.md#2026-12-11-slice-7-human-feel-playtest-of-the-ball-interaction-review-session-script-verdicts-pending)) the developer found that an unreleased hold resumes with a large jump and too fast to save. Two causes, both confirmed in source:
+- `Court._ResumeCapture` restores `capture.IncomingVelocity`. This was the known PB-4 gap from slice 3.
+- Clients apply the `Resume` unblended, a one-way delay after the server resumed. The drawn Ball pops forward by speed times that delay; scripted runs measured up to 9.2 studs of excess.
+
+**Decisions (developer, 2026-12-11).** The rule is in [gameplay-rules.md](gameplay-rules.md#expiry-resume-speed-decided-2026-12-11-not-yet-built).
+- **Server:** resume speed is `min(incoming speed, PowerBurst.ResumeSpeed)`, a new config value starting at 40. The direction is kept, the Tier is not reset, and the speed holds through bounces until a Strike.
+- **Client:** every viewer blends the `Resume` from the held spot, with no pop. Target: excess one-frame move p95 ≤ 2 studs at the 60 ms label.
+- **Unchanged:** an unhit empowered Ball keeps its speed; D2; cooldowns; owner-loss cancellation.
+
+**Next.** A separate plan, then implementation. It touches `WallDefenseConfig`, `Court._ResumeCapture`, the `CourtBallController` capture branch, and the `PowerBurstReproHarness` expiry assertions, which still assert the old behavior. Tier: Top for the plan. Slice 7 stays playtest-only and does not build it.
+
+**Second decision from the same playtest (D2 scenario): capture pull and release wind-up.** A Q pressed with the Ball out of reach was refused and nothing registered; the developer judged that annoying. Decided: the Ball glides toward the Player (up to 16 studs away) and every capture has a 0.3 s wind-up before release so opponents can anticipate. Revised later the same day after the developer asked for the Ball to magnetize toward the Player's centre: it now stops about 1.5 studs from the Player at chest height, does not follow the Player while held, and the last queued press's aim wins. The rule and the new config values (`PullStopStuds`, `PullMaxStuds`, `PullSeconds`, `WindupSeconds`) are in [gameplay-rules.md](gameplay-rules.md#capture-pull-and-release-wind-up-decided-2026-12-11-not-yet-built). It changes the approved "no extra capture reach" range and is server-owned Ball motion, so it needs the same Top-tier plan, and the plan should cover it together with the expiry resume above, since both change the capture branch of `CourtBallController`. Not built.
+
+#### Whiff decision (2026-12-12): no late Normal Strikes, decided in the responsiveness map, not yet built
+
+Ticket 6 of the map [Ball interaction responsiveness spec](https://github.com/Shaddoge/roblox-wall-defense/issues/1). The rule and its reasons are in [gameplay-rules.md](gameplay-rules.md#strike) (Strike, "Decided (developer, 2026-12-12, not yet built), whiff"); the measurement behind it is in the [playtest log](playtest-log.md#2026-12-12-predicted-hit-refusals-and-ball-snaps-for-a-walking-owner-scripted-ticket-5-of-the-responsiveness-map). In short: the client does not send a Normal Strike press it did not predict (a whiff), and the server is unchanged.
+
+**What the plan must change.** None of it is done.
+- **Order in the client.** Today `CourtInputController` sends the request (`remote:FireServer` in `sendStrike`) and `CourtBallController.predictStrike` runs afterwards, from the `StrikeSent` event, so it also applies the prediction's side effects (the Redirect, the pulse, the camera shake). The prediction decision has to come before the send, and a whiff must run none of those side effects. The strike cooldown is already used last, so a whiff costs nothing as long as the decision comes before `TryUse`.
+- **Not covered.** The capture and release branches of `predictStrike` (`predictRelease`, `ReleasePending`) and the queued-release path in `sendStrike`. The map's "Fitting the Power Burst decisions" item takes them.
+- **Comment and docs.** The `ClientToleranceStuds` comment in `WallDefenseConfig.luau` describes the 8 to 10 band as a trade-off; the rule above replaces that reading. The strike-timing and acceptance lines in `gameplay-rules.md` that assume the server judges every press need a pointer to this rule.
+- **Trace and fixtures.** `StrikeTrace` should count whiffs (a gate line such as `Strike/Whiff` with the reason) so the check "0 unpredicted requests reach the server" can be read; the ticket 5 fixture (a walking owner, a Ball seeded across the 8 to 10 band) is the regression for it.
+- **Left to other tickets.** Shrinking `ServerToleranceStuds` and the refusal allowance (ticket 7); the bound on a predicted hit's snap (ticket 2).
+
+**Assumptions.** The disagreement between client and server about where the Ball is stays near 1 stud, so the 2-stud margin holds; not re-measured for this decision. A Player on the poor profile will whiff more, since the drawn Ball is staler; that is accepted as graceful degradation, not measured.
+
+#### Refused predicted hits decision (2026-12-12): decided in the responsiveness map, not yet built
+
+Ticket 7 of the map. The rule is in [gameplay-rules.md](gameplay-rules.md#strike) (Strike, "Decided (developer, 2026-12-12, not yet built), refused predicted hits"). In short: a predicted hit is refused only for an unreachable claim, a Ball reset, elimination or death, or a malformed or over-cooldown request; never for ordinary latency.
+
+**What I found in the code.**
+- `Unreachable` is `StrikeService`'s claim check (`ClaimCheck.isReachable` against `MovementGuard.getClaimAllowance`); the refusal gets a `Correct` from `CourtBallService.resolve`, and request 105's moved the drawn Ball 28 studs in one frame.
+- `StaleContext` comes from `isCurrentContext` (Court, generation, character) in `StrikeService`, and from the course check in `Court` for Power Burst. `CourtBallService.resolve` sends a `StaleContext` refusal only a `StrikeResult`, which the client ignores as an earlier generation.
+- `Court._AdvanceGeneration` runs when the Ball is stopped, at every `_Launch`, and in the clock catch-up (`dropped > 0`), which also clears `_History`. The catch-up is the one that replaces no Ball.
+
+**What the plan must change.** None of it is done.
+- **Refusal drawing.** `CourtBallController` applies a `Correct` for a refused predicted Strike as a blended Redirect, like the refused capture (slice 5), not as a one-frame move; a Ball reset keeps its reset drawing.
+- **Clock reset.** `Court`'s catch-up must not make requests clicked before it stale: for example keep the generation and leave one history sample at the reset time, so the request is judged no earlier than the reset. The plan checks the client side of the same change (its Sync handling of a reset).
+- **Goal window.** `predictStrike` treats a press later than `Strike.GoalSaveSeconds` after the client's own course reached an open side as not predicted (`GoalPassed` or similar), which the whiff rule then keeps from being sent.
+- **Trace.** Count refused predicted hits by reason, with Ball resets apart, so ticket 2's target can be read from the trace.
+- **Deferred.** The claim allowance and the Dash term wait for [issue #9](https://github.com/Shaddoge/roblox-wall-defense/issues/9); no tolerance change before it closes.
+
+**Assumptions.** Request 132's `StaleContext` (slice 7, 60 ms, a 12.2-stud snap) is not explained; a clock catch-up is one possible cause, a relaunch another. The clock-reset rule is right either way, but it may not be the fix for 132. How often catch-ups happen in a Studio playtest was not measured (every ticket 5 decision line seen had `droppedSeconds=0.000`).
+
 ## Principles
 
 - Server-authoritative gameplay: clients request actions; the server owns admission, eligibility, participants, outcomes, scores, damage, rewards and currency.

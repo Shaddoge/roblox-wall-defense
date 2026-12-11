@@ -20,6 +20,7 @@ local Signal = require(ReplicatedStorage.Packages.signal)
 local Cooldown = require(ReplicatedStorage.Shared.Cooldown)
 local CourtBallMessage = require(ReplicatedStorage.Shared.CourtBallMessage)
 local PlayerAttributes = require(ReplicatedStorage.Shared.PlayerAttributes)
+local StrikeTrace = require(ReplicatedStorage.Shared.StrikeTrace)
 local WallDefenseConfig = require(ReplicatedStorage.Shared.WallDefenseConfig)
 local CourtAim = require(script.Parent.CourtAim)
 local DashController = require(script.Parent.DashController)
@@ -39,12 +40,18 @@ type TouchStart = {
 -- thumbstick, not a strike
 local TAP_MAX_SECONDS = 0.3
 local TAP_MAX_TRAVEL_PIXELS = 10
+-- How long the Burst slot shows Released after a release
+local RELEASED_SECONDS = 0.18
 
 local Module = {
 	-- Fires with the world aim and the server time of the click when a strike
 	-- request is sent, so the swing and the ball can react at once. The server
 	-- still decides whether the strike happened.
 	StrikeSent = Signal.new() :: Signal.Signal<Vector3, number, number>,
+	-- Fires with the server time of the press and the request id when a Power
+	-- Burst request is sent, so the Ball can freeze at once. The server still
+	-- decides whether the capture happened.
+	BurstSent = Signal.new() :: Signal.Signal<number, number>,
 }
 
 local player = Players.LocalPlayer
@@ -64,6 +71,15 @@ local pendingBurst: { Id: number, ExpiresAt: number }? = nil
 local burstNotice = ""
 local burstNoticeUntil = 0
 local burstReleasedUntil = 0
+-- The release already shown as Released when it was predicted, so its
+-- confirmation does not show it again
+local predictedReleaseId: number? = nil
+-- A Strike pressed while this Player's capture is pending: its aim, kept until
+-- the capture is confirmed (then sent as the release) or refused (dropped)
+local queuedReleaseAim: Vector3? = nil
+-- This Player's confirmed capture while a queued release waits for the strike
+-- context to name it
+local confirmedCaptureId: number? = nil
 local playerGui: PlayerGui? = nil
 
 local function isInCourt(): boolean
@@ -80,21 +96,86 @@ local function getAliveCharacterParts(): (BasePart?, Humanoid?)
 	return root, humanoid
 end
 
-local function canActivateBurst(): boolean
+-- Why a Power Burst press would send nothing, or nil when it is sent
+local function getBurstBlock(): string?
 	local energy = player:GetAttribute(PlayerAttributes.PowerBurstEnergy)
 	local root = getAliveCharacterParts()
 	local ball = burstBall
-	return isInCourt()
-		and strikeContext ~= nil
-		and root ~= nil
-		and ball ~= nil
-		and pendingBurst == nil
-		and burstCapture == nil
-		and isBurstBallMoving
-		and typeof(energy) == "number"
-		and energy >= WallDefenseConfig.PowerBurst.EnergyCost
-		and (Vector3.new(root.Position.X, ball.Position.Y, root.Position.Z) - ball.Position).Magnitude
-			<= WallDefenseConfig.Strike.Radius + WallDefenseConfig.Strike.ClientToleranceStuds
+	if not isInCourt() then
+		return "NotInCourt"
+	elseif strikeContext == nil then
+		return "NoContext"
+	elseif root == nil then
+		return "NoCharacter"
+	elseif ball == nil then
+		return "NoBall"
+	elseif pendingBurst ~= nil then
+		return "Pending"
+	elseif burstCapture ~= nil then
+		return "Held"
+	elseif not isBurstBallMoving then
+		return "NotMoving"
+	elseif typeof(energy) ~= "number" or energy < WallDefenseConfig.PowerBurst.EnergyCost then
+		return "NoEnergy"
+	elseif
+		(Vector3.new(root.Position.X, ball.Position.Y, root.Position.Z) - ball.Position).Magnitude
+		> WallDefenseConfig.Strike.Radius + WallDefenseConfig.Strike.ClientToleranceStuds
+	then
+		return "BurstOutOfRange"
+	end
+	return nil
+end
+
+-- A press the client drops without sending anything; Studio diagnostics only
+local function traceGate(action: string, reason: string)
+	if not StrikeTrace.isEnabled() then
+		return
+	end
+	local root = getAliveCharacterParts()
+	local ball = burstBall
+	StrikeTrace.log(
+		"C",
+		"gate",
+		"player",
+		player.UserId,
+		"action",
+		action,
+		"reason",
+		reason,
+		"at",
+		workspace:GetServerTimeNow(),
+		"drawnDist",
+		if root and ball
+			then (Vector3.new(root.Position.X, ball.Position.Y, root.Position.Z) - ball.Position).Magnitude
+			else nil
+	)
+end
+
+-- The cues an input sets are drawn on the next render step at the earliest;
+-- this records how long that is after the input. Studio diagnostics only.
+local function traceFrame(action: string, requestId: number, inputClock: number)
+	if not StrikeTrace.isEnabled() then
+		return
+	end
+	RunService.RenderStepped:Once(function()
+		StrikeTrace.log(
+			"C",
+			"feedback",
+			"player",
+			player.UserId,
+			"request",
+			requestId,
+			"action",
+			action,
+			"frameMs",
+			(os.clock() - inputClock) * 1000
+		)
+	end)
+end
+
+local function clearQueuedRelease()
+	queuedReleaseAim = nil
+	confirmedCaptureId = nil
 end
 
 local function updateAbilityHud()
@@ -105,6 +186,7 @@ local function updateAbilityHud()
 	local now = workspace:GetServerTimeNow()
 	if pendingBurst and now >= pendingBurst.ExpiresAt then
 		pendingBurst = nil
+		clearQueuedRelease()
 		burstNotice = "Try again"
 		burstNoticeUntil = now + 1
 	end
@@ -186,7 +268,9 @@ local function updateAbilityHud()
 end
 
 local function requestPowerBurst()
-	if not canActivateBurst() then
+	local block = getBurstBlock()
+	if block ~= nil then
+		traceGate("Capture", block)
 		return
 	end
 	local context = strikeContext
@@ -194,13 +278,15 @@ local function requestPowerBurst()
 	if context == nil or root == nil then
 		return
 	end
+	local inputClock = os.clock()
+	local clickTime = workspace:GetServerTimeNow()
 	lastStrikeRequestId += 1
-	pendingBurst = { Id = lastStrikeRequestId, ExpiresAt = workspace:GetServerTimeNow() + 2 }
+	pendingBurst = { Id = lastStrikeRequestId, ExpiresAt = clickTime + 2 }
 	burstNoticeUntil = 0
 	updateAbilityHud()
 	local remote = ReplicatedStorage.Shared.Remotes.RequestPowerBurst :: RemoteEvent
 	remote:FireServer(
-		workspace:GetServerTimeNow(),
+		clickTime,
 		root.Position,
 		lastStrikeRequestId,
 		context.CourtId,
@@ -208,6 +294,8 @@ local function requestPowerBurst()
 		player.Character,
 		context.CourseId
 	)
+	Module.BurstSent:Fire(clickTime, lastStrikeRequestId)
+	traceFrame("Capture", lastStrikeRequestId, inputClock)
 end
 
 local function isOverGuiButton(position: Vector3): boolean
@@ -233,13 +321,42 @@ local function sendStrike(direction: Vector3?, holdSeconds: number?)
 	local remote = requestStrike
 	local root = getAliveCharacterParts()
 	local context = strikeContext
+	-- A press while the capture is pending cannot name the capture yet. It is
+	-- kept once and sent as the release when the capture is confirmed, so its
+	-- click time and position are taken then (see sendQueuedRelease)
+	if
+		pendingBurst ~= nil
+		and holdSeconds == nil
+		and remote ~= nil
+		and direction ~= nil
+		and root ~= nil
+		and context ~= nil
+		and context.CaptureId == nil
+	then
+		if queuedReleaseAim == nil then
+			queuedReleaseAim = direction
+		end
+		traceGate("Release", "QueuedUntilCapture")
+		return
+	end
 	-- The cooldown is used last, so a request that cannot be sent costs nothing
 	if remote == nil or direction == nil or root == nil or context == nil or not strikeCooldown:TryUse() then
+		if StrikeTrace.isEnabled() then
+			-- The cooldown is tried last, so it refused when nothing before it is missing
+			local reason = if remote == nil
+				then "NoRemote"
+				elseif direction == nil then "NoAim"
+				elseif root == nil then "NoCharacter"
+				elseif context == nil then "NoContext"
+				else "Cooldown"
+			traceGate(if context and context.CaptureId ~= nil then "Release" else "Strike", reason)
+		end
 		return
 	end
 	-- The time and position ride with the request so the server can judge the
 	-- strike as of the moment the Player saw the ball there, from where they
 	-- stood (the server's copy of the Player trails by a third of a second)
+	local inputClock = os.clock()
 	local clickTime = workspace:GetServerTimeNow()
 	lastStrikeRequestId += 1
 	local requestId = lastStrikeRequestId
@@ -264,6 +381,22 @@ local function sendStrike(direction: Vector3?, holdSeconds: number?)
 		fire()
 	end
 	Module.StrikeSent:Fire(direction, clickTime, requestId)
+	traceFrame(if context.CaptureId ~= nil then "Release" else "Strike", requestId, inputClock)
+end
+
+--[[
+	Sends the queued release once this Player's confirmed capture is known and
+	the strike context names it. CourtBallController and the CourtBall listener
+	below learn of the capture in either order, so both call this.
+]]
+local function sendQueuedRelease()
+	local aim = queuedReleaseAim
+	local context = strikeContext
+	if aim == nil or confirmedCaptureId == nil or context == nil or context.CaptureId ~= confirmedCaptureId then
+		return
+	end
+	clearQueuedRelease()
+	sendStrike(aim)
 end
 
 -- With shift lock the mouse is pinned to the middle of the screen and the
@@ -413,9 +546,10 @@ local function setUpAsync()
 				and context ~= nil
 				and message.CourtId == context.CourtId
 				and message.Generation == context.Generation
+				and message.Origin.RequestId ~= predictedReleaseId
 			then
 				burstCapture = nil
-				burstReleasedUntil = workspace:GetServerTimeNow() + 0.18
+				burstReleasedUntil = workspace:GetServerTimeNow() + RELEASED_SECONDS
 				updateAbilityHud()
 			end
 			local pending = pendingBurst
@@ -426,12 +560,17 @@ local function setUpAsync()
 			pendingBurst = nil
 			if message.Kind == "Capture" then
 				burstCapture = message.Capture
+				if queuedReleaseAim ~= nil and message.Capture ~= nil then
+					confirmedCaptureId = message.Capture.Id
+				end
 			end
 			if message.Kind ~= "Capture" and message.Reason ~= "Captured" then
+				clearQueuedRelease()
 				burstNotice = if message.Reason == "OutOfRange" then "Move closer" else "Try again"
 				burstNoticeUntil = workspace:GetServerTimeNow() + 1
 			end
 			updateAbilityHud()
+			sendQueuedRelease()
 		end)
 	)
 	table.insert(scope, player:GetAttributeChangedSignal(PlayerAttributes.InCourt):Connect(updateAbilityHud))
@@ -494,9 +633,12 @@ function Module.setStrikeContext(context: CourtBallMessage.Context?)
 		isBurstBallMoving = false
 		burstNoticeUntil = 0
 		burstReleasedUntil = 0
+		predictedReleaseId = nil
+		clearQueuedRelease()
 	end
 	strikeContext = context
 	updateAbilityHud()
+	sendQueuedRelease()
 end
 
 function Module.setPowerBurstState(capture: CourtBallMessage.Capture?, ball: BasePart, isMoving: boolean)
@@ -504,6 +646,19 @@ function Module.setPowerBurstState(capture: CourtBallMessage.Capture?, ball: Bas
 	burstBall = ball
 	isBurstBallMoving = isMoving
 	updateAbilityHud()
+end
+
+-- Shows the Player's release at once, when CourtBallController predicts it
+function Module.notePredictedRelease(requestId: number)
+	predictedReleaseId = requestId
+	burstCapture = nil
+	burstReleasedUntil = workspace:GetServerTimeNow() + RELEASED_SECONDS
+	updateAbilityHud()
+end
+
+-- Whether a Power Burst request is waiting for the server's answer
+function Module.hasPendingBurst(): boolean
+	return pendingBurst ~= nil
 end
 
 function Module.requestFixturePowerBurst()

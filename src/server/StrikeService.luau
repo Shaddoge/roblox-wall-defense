@@ -216,12 +216,24 @@ local function judgeStrike(
 	end
 	local result: string
 	if action == "Capture" then
-		result = court:TryCapture(player, strikerPosition, context.CourseId :: number, function()
-			local energy = court.PowerBurstEnergy
-			return energy ~= nil and energy:TrySpend(player)
-		end, function()
-			return CourtActionGuard.getCourt(player) == court
-		end, origin)
+		if record ~= nil then
+			court:TraceCaptureSample(record.Court, strikerPosition, rewindSeconds)
+		end
+		result = court:TryCapture(
+			player,
+			strikerPosition,
+			context.CourseId :: number,
+			rewindSeconds,
+			clickedAt,
+			function()
+				local energy = court.PowerBurstEnergy
+				return energy ~= nil and energy:TrySpend(player)
+			end,
+			function()
+				return CourtActionGuard.getCourt(player) == court
+			end,
+			origin
+		)
 	else
 		result = court:TryStrike(
 			player,
@@ -296,6 +308,7 @@ local function onStrikeRequested(
 		elseif baseCourseId == sampledCourseId then "Same"
 		elseif baseCourseId < sampledCourseId then "Behind"
 		else "Ahead"
+	local actionName = if action == "Capture" then "Capture" elseif isInteger(captureId) then "Release" else "Strike"
 	StrikeTrace.count("S", reason)
 	StrikeTrace.log(
 		"S",
@@ -304,6 +317,8 @@ local function onStrikeRequested(
 		player.UserId,
 		"request",
 		requestId,
+		"action",
+		actionName,
 		"click",
 		click,
 		"received",
@@ -362,8 +377,18 @@ local function onStrikeRequested(
 		court.CurrentPosition,
 		"dist",
 		court.Distance,
+		"receiptDist",
+		court.ReceiptDistance,
 		"limit",
 		court.Threshold,
+		"sampleFloor",
+		court.SampleFloor,
+		"holdAge",
+		court.HoldAge,
+		"holdLeft",
+		court.HoldRemaining,
+		"clickAfterCapture",
+		court.ClickAfterCapture,
 		"baseCourse",
 		baseCourseId,
 		"sampledCourse",

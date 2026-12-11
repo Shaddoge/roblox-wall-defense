@@ -2,6 +2,277 @@
 
 Newest entry first. Each entry records what was observed, what changed because of it, and the next test. Fun is judged by the developer; record the verdict in their words, not as a claim.
 
+## 2026-12-12: Predicted-hit refusals and Ball snaps for a walking owner, scripted (ticket 5 of the responsiveness map)
+
+Ticket [#5](https://github.com/Shaddoge/roblox-wall-defense/issues/5) of the map [Ball interaction responsiveness spec](https://github.com/Shaddoge/roblox-wall-defense/issues/1). Question: how often is a predicted hit refused, and how often does the striker see a Ball snap, with the owner walking, at the 0, 60 and 100 ms labels and the inherited profile; refusals by reason; and unpredicted-but-accepted Strikes in the band between the client's reach (8 studs) and the server's limit (10). No source change and no human input; measured, not judged.
+
+**Setup.**
+- Studio is Wreck Ball, place `130614782331682`, universe `10782084230`. Two-client multiplayer playtest in the Breakthrough FFA preset, already running when the session began (not started or ended by this task). At runtime only, not saved: `Breakthrough.HitsPerPanel` at 60 and the `StrikeTrace` attribute on.
+- **Walking owner** (client-1, Player1): a runtime-only Heartbeat loop on the client calls `Humanoid:MoveTo` back and forth along Court x between about -9 and +9 in the owner's Territory (row y = 16), so the owner walks at the full 16 studs/s except for the turn every 1.2 s. Client-2 stood idle (it plays no part here).
+- **Trial**, scripted from the server through existing fixture hooks (`StrikeReproHarness.seed`, the `StrikeFixtureSwingAt` attribute the client's input controller already reads), by an eval, not a source change: the server predicts where the owner will be at the click (a triangle-wave model of the walk plus the server copy's lag), seeds the Ball 0.35 s before the click on a straight flight along +y at 40 studs/s, and schedules the client's normal Strike input 0.5 s ahead. Each trial is one Normal Strike pressed by the walking owner, through the real client path (prediction, request, answer). The Ball is reseeded every trial, so each Strike is independent.
+- **Distance mix (scripted, so band rates below are properties of this mix, not of play):** 66 planned trials per cell, 22 aimed at 8.3 to 9.7 studs and 44 at 2.5 to 7.6, shuffled with a fixed seed, the same list in every cell. At about 15 fps and a 40 stud/s Ball the click lands within about 1 stud of plan; the distances actually reached are the client's `rawDist` from the trace.
+- **Profiles**, set on client-1 only: 0, 60 and 100 ms label (the same in and out, 0 jitter, 0 loss) and the inherited profile (out 55 ms, 30 ms jitter, 0.5% loss; in 60 ms, 20 ms jitter, 0.4% loss), which is the profile left in place at the end. The playtest was at the 60 label when the session began.
+- **Capture**: a runtime `LogService.MessageOut` recorder for `[StrikeTrace]` lines on the server and on client-1. The client's own-action rows were sent to the server over a temporary RemoteEvent (in ReplicatedStorage at runtime, destroyed afterwards) and joined to the server's `S decision` lines on player and request there. The recorders dropped 0 lines in every cell, and every request had both a client input and a client answer. Raw captures were not saved, and `tools/summarize-strike-trace.luau` was not run on them; the join and the percentiles are Luau in the eval, with the same field names as the tool.
+- **Snap size** is the client's `rawError` for an accepted request: the distance between where the client was drawing the Ball and where the server's answer put it. For a refused request it is the `error` of the `Correct`. The settle's `peakExcessMove` is not used for the counts: after a Strike the Ball reaches the side wall within about 0.2 s, and the wall's own Bounce and WallHit corrections (1 to 5 studs) fall in the same window, so it reads 4 to 5 studs for predicted and unpredicted Strikes alike and cannot isolate the hit.
+
+**Results.** Valid requests only (the excluded trials are listed below the table).
+
+| Cell | Requests | Accepted / refused | Predicted and accepted | Unpredicted and accepted | Client distance of the unpredicted | Snap of the predicted, p50 / max | Snap of the unpredicted, p50 / max | Request age at the server |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 0 ms label | 66 | 66 / 0 | 50 | 16 | 8.02 to 9.06 | 1.74 / 2.20 studs | 16.9 / 20.3 studs | 0.073 to 0.093 s |
+| 60 ms label | 60 | 60 / 0 | 46 | 14 | 8.00 to 8.79 | 1.70 / 3.36 | 26.1 / 36.2 | 0.127 to 0.146 s |
+| 100 ms label | 66 | 66 / 0 | 53 | 13 | 8.12 to 8.98 | 1.81 / 1.99 | 32.4 / 44.5 | 0.173 to 0.197 s |
+| Inherited profile | 60 | 60 / 0 | 46 | 14 | 8.13 to 9.12 | 1.78 / 2.00 | 28.0 / 37.6 | 0.107 to 0.297 s (2 clamped at the 0.2 s rewind limit) |
+| **Total** | **252** | **252 / 0** | **195** | **57** | | | | |
+
+- **Refusals: none, in any reason.** `Unreachable` 0, `StaleContext` 0, `OutOfRange` 0, other 0, out of 252 walking Strikes. By the rule of three, 0 in 252 puts the true rate of this scripted pattern under about 1.2% at 95% confidence; it says nothing about a human's walking.
+- **Claim gap** (the server's copy of the walking owner against the position the Strike claimed), against the 4.4-stud allowance: p50 2.68, p95 2.81, max 2.99 at 0; p50 2.68, p95 2.93, max 2.98 at 60; p50 2.66, p95 2.79, max 2.88 at 100; p50 2.68, p95 3.11, max 3.38 on the inherited profile. It does not grow with the label: it is about 0.17 s of walking at 16 studs/s in every cell, which fits the claim and the server's copy both riding the same outbound delay (an explanation I did not test). So the allowance only fails when the server's copy falls further behind than that, which the label, 30 ms of jitter and 0.5% loss did not cause here.
+- **Unpredicted-but-accepted Strikes in the 8 to 10 band: 57 of 57 band presses in the valid cells (16, 14, 13, 14).** Every one was accepted by the server, and every one was a Ball snap: 8 to 44 studs between the Ball the client was still drawing (nothing was predicted, so it kept flying) and the server's answer, growing with the delay (p50 16.9, 26.1, 32.4 studs at 0, 60 and 100; 28.0 on the inherited profile). The client reach is 8 and the server's limit 10, so the Ball moved on the answer, about a round trip after the press.
+- **Predicted Strikes never snapped:** 195 of 195 accepted, snap at most 3.4 studs, none at 5 or more.
+- So in this fixture a striker saw a Ball snap on **57 of 252 presses (23%), and on all of the presses made in the band**; none on a press inside the client's reach. The 23% comes from the mix (about a quarter of the presses were aimed at the band), not from play; the finding is the conditional.
+- **The band's upper part was not reached in the valid cells.** The farthest press was 9.12 studs at the client. The discarded first 0 ms run below did reach 9.4 to 9.9.
+
+**Excluded and discarded runs.**
+- **Match restarts.** Twice (60 label and inherited) a new Match began just before the cell: the runner skipped 5 trials while the Court clock was under 5 s, and excluded 1 more request judged across the restart (`NotLaunched`, request 374; and a `Struck`, request 545). Included in none of the numbers above.
+- **First 0 ms run, planner lead too small (discarded).** The planner did not lead the walking owner for the server copy's 0.17 s lag, so the Ball arrived about 3 studs to the side of the owner. Its 66 requests: 59 accepted, 7 refused, all `OutOfRange`, all in the band: client distance 9.38 to 9.87 studs, the server's 10.00 to 10.47 against the limit of 10, `Correct` of only 0.5 to 2.6 studs, so nothing visible to snap. The valid cells (which reached 9.12 studs) accepted every band press, so the server's edge appears to fall at about 9.4 studs at the client: a press a little beyond it is refused with nothing on screen to snap. That edge is read from two small samples and one fixture geometry, and I did not check whether the discarded run also accepted presses above 9.38.
+- **Second 0 ms run, a Match restart (discarded).** The first 5 of its requests fell on a Match restart (the Court clock was reset to 0 and the owner was moved to the spawn): request 237 `StaleContext` (predicted, 3.8 studs, no answer to snap to), 238 `Unreachable` (predicted; claim gap 6.51 studs against 4.4, the server's copy having moved to the spawn; `Correct` of 8.4 studs, rawError 10.7), 239 `NotLaunched`, and 240 and 241 `OutOfRange` (client distance 38.4 and 14.5; the first came with a 33.2-stud `Correct`). The next 61 were clean. This matches the 12-stud `StaleContext` snap of the slice 7 playtest: a Strike pressed across a round or Match change is refused, and a predicted one snaps. Five in a row is one event, not a rate.
+
+**What this does and does not say.**
+- The slice 7 human sessions saw an `Unreachable` at the 100 label (claim gap 6.36 studs, a 28-stud snap). It was **not reproduced**: no scripted walking Strike at any label was refused for reach. The walking-allowance hypothesis of that entry stays unconfirmed; what was found is that a steady full-speed walk keeps the claim gap at about 2.7 studs of the 4.4, at every label. What a human adds (real input, direction changes, a stall in the owner's replication) was not scripted.
+- In this fixture the striker's snaps come from the 8 to 10 band, which is where the client does not predict and the server accepts. The refusal of a predicted hit appeared only across a Match restart.
+- The Ball struck in this fixture flies at 40 studs/s and is hit from the side; head-on Balls, faster Balls, a Ball racing an opponent's Strike, and a Power Burst were not run.
+
+**Not measured.** A human walking owner; the poor profile (150 ms, 100 ms jitter, 0.5% loss); a spike in the owner's replication; the band from 9.2 to 10 studs in the valid cells; Strikes while dashing; an opponent's Strike racing the owner's; the observer's view of these Strikes. The profile and the runtime-only helpers (walker, recorders, RemoteEvent, `_G` tables) were removed or restored; the playtest is still running at the inherited profile.
+
+## 2026-12-11: Slice 7 human feel playtest of the ball interaction review (session script; verdicts pending)
+
+Slice 7 of the [ball interaction review](architecture.md#order-files-and-tiers). The developer plays client 1 (the owner) and gives verdicts in their own words. The agent drives client 2 (the observer), the network profiles and the trace. No source change, no tuning. Verdicts below stay blank until given; nothing here claims the feel is accepted.
+
+**Setup.**
+- Studio is Wreck Ball, place `130614782331682`, with Rojo applying (`queuedReleaseAim` and `_GetSampleClock` found in Studio).
+- Two-client multiplayer playtest in the Breakthrough FFA preset (2 Players minimum).
+- At runtime only, on the playtest server and not saved: `Breakthrough.HitsPerPanel` raised to 60 so a Match lasts the session, and the `StrikeTrace` attribute switched on so each verdict can be matched to numbers.
+- Profiles, in order: 0 ms label, 60 ms label, 100 ms label, poor (150 ms, 100 ms jitter, 0.5% loss each way), then the inherited profile (out 55/30/0.5%, in 60/20/0.4%). The profile is restored to the inherited one at the end.
+- Scripted runs were at about 15 fps; note the frame rate you actually see.
+
+**Scenarios.** Per scenario, say what you saw: instant or late, smooth or a snap, and whether you would call it a bug. Run each at least 5 times per profile where it makes sense.
+
+| # | Question | Scenario | Look for |
+| --- | --- | --- | --- |
+| A1 | 1 Owner freeze | Press Q (Power Burst) as the Ball approaches, within about 4 studs | Does the Ball stop at once? Does the move onto the held spot (about 1 stud) read as a snap? |
+| A2 | 1 Owner freeze | Press Q as the Ball leaves, 3 to 5 studs behind you | The same, and whether the capture succeeds (the old rule refused these) |
+| A3 | 1 Owner freeze | Press Q while the observer's Strike is arriving, and when out of reach | A refused freeze: does the Ball rolling back and flying on read badly? |
+| B1 | 2 Owner release | Capture, then Strike after about 0.5 s | Does the Ball leave on the press? Any pop or snap on the server's answer? |
+| B2 | 2 Owner release | Capture, wait, Strike at about 0.9 to 1.0 s | The refused release near the expiry: how large and how ugly is the slide back? (Scripted: up to 19 studs in one frame at 15 fps) |
+| B3 | 2 Owner release | Capture, then let the hold expire without pressing | Does the expiry `Resume` read as a jump? |
+| B4 | 2 Owner release | Release while at the paddle's limit of reach, and while walking or dashing | Walking and dashing were never scripted |
+| C1 | 3 Observer pull-back | Client 2 captures; the developer watches from client 1 | Does the Ball's pull back to the held spot (up to about 25 studs) read as a glitch? |
+| C2 | 3 Observer release | Client 2 releases straight at, then from the side of, client 1's reach | Straight: the Ball slides. Side: it redirects. Which reads better, and does either feel unfair? |
+| C3 | 3 Observer release | A release whose gap exceeds 40 studs (100 label or poor) | Slide frequency and the feel (informs `REDIRECT_MAX_GAP_STUDS`) |
+| D1 | 4 Queued release | Press Q and Strike together, within about 0.1 s | One launch, a round trip late: does it feel like your press counted? |
+| D2 | 4 Queued release | Same, but make the capture fail (out of reach or a pending miss) | The silent drop: confusing, or fine with the refusal notice? |
+| D3 | 4 Queued release | Press Strike three or four times while pending | Only the first aim is sent. Does that feel right? |
+| E1 | 5 Open calls | At the 100 label and poor profile, compare A, B and C | Is a gap over 40 studs common enough to raise the limit? Did a late release (D2b) ever feel unfair? Does D4's observer lag matter? |
+
+**Verdicts.** To be filled in by the developer's words, one line per scenario. Traces from `tools/summarize-strike-trace.luau` follow.
+
+| # | Profile | Verdict | Trace numbers |
+| --- | --- | --- | --- |
+| A1, A2, B1 | 60 ms label (client-1) | "all test passes" (the developer's words, after the capture, leaving capture and release tests) | not extracted |
+| B3 | 60 ms label (client-1) | Not accepted. In the developer's words: "if you just don't hit it, it seems like a huge jump from where it should go. it should go back to initial base speed tier (launch speed) if didn't get to hit." Settled in a follow-up interview: the [expiry resume decision](architecture.md#expiry-resume-decision-2026-12-11-decided-in-the-slice-7-playtest-not-yet-built) | not extracted |
+| B2 | 60 ms label (client-1) | Accepted. In the developer's words: "the slide back looks fine and acceptable" (the rollback after a refused release near the hold deadline) | not extracted |
+| D2 | 60 ms label (client-1) | Not accepted as a design. The press happened out of reach, so the capture was refused and nothing registered. In the developer's words: "I think gameplay wise this would be annoying for most players. My decision would be if power strike is triggered, then it should magnetize towards the player now within a strikeable range, not very close to player center." Settled in a follow-up interview the same day (the developer also asked for a short delay before the release so opponents can anticipate it): the [capture pull and release wind-up decision](architecture.md#expiry-resume-decision-2026-12-11-decided-in-the-slice-7-playtest-not-yet-built), not yet built | not extracted |
+| D1 | 60 ms label (client-1) | Accepted. In the developer's words: "works as expected with a little late and click counted" | not extracted |
+| D3 | 60 ms label (client-1) | Changed. Several presses while a capture is pending should use "the last direction input", not the first. Recorded in the pull and wind-up rules | not extracted |
+| B4 | 60 ms label (client-1) | Not accepted as is: "we should just make the ball magnetize towards the player's center". The pull now ends about 1.5 studs from the Player, replacing the 4-stud stop. Same decision record | not extracted |
+| C1, C2 | 60 ms label (client-1 observing), straight and angled | Accepted. In the developer's words: "The pull-back and release looked fine". The agent drove client-2 (the developer cannot test with an opponent) | see below |
+| C3 | 100 ms label (client-1 observing), angled | Accepted. In the developer's words: "the 100 ms release looked fine too". The scripted excess numbers below still miss the 2-stud target; the human verdict is that it reads fine | see below |
+| Owner click after capture | 100 ms label (client-1 playing) | Bug reported: "the click doesn't work so it's just getting released and the ball still looks like it teleports if left unstriked". Under investigation; the agent's logs held no client-1 own-input lines for that window (the buffer dropped 616 server lines), so it is not yet reproduced or explained. The Ball teleporting at expiry is the already-decided Resume jump, [expiry resume decision](architecture.md#expiry-resume-decision-2026-12-11-decided-in-the-slice-7-playtest-not-yet-built) | not extracted |
+| Owner click after capture, follow-up | 100 ms label (client-1 playing) | The click failure could not be reproduced. A different bug was seen: "I catched it, then striked, but suddenly it spawned on the opponent's goal". Not yet explained; a filtered capture of client-1's and the server's own-action trace lines was set up (runtime only) so the next occurrence can be read | pending |
+| Owner rubber band after a Strike | 100 ms label (client-1 playing) | Bug reported: "rubber banded after strike and went back towards client 1 direction". The filtered capture (client-1 and server, 22 of the developer's own requests) shows every capture and release clean (capture gap 1.3 to 1.5 studs, release `rawError` 0.000, all accepted). The one odd pattern is a plain Strike pressed with the Ball 10.2 to 10.3 studs from the Player: the client did not predict it (`predict=OutOfRange`, its reach is 8) but the server accepted it (reach 10, judged at the rewound sample), so the Ball answered late; at about 0.17 s per direction. This happened twice (requests 84 and 92, drawn-to-server gaps 10.3 and 30.7 studs, settle excess 0.7 and 3.2 studs). The developer then clarified: it happened after a Power release, the Ball "went back at me, so it felt like it just rejected the whole thing", and the trail curved when it snapped back (so a jump, not a stop). That does not match the odd Strike above, so that pattern is probably not the cause. In the capture window all 4 Power releases were accepted, with no rollback and no refusal. The only refusal was a plain Strike (request 85, `OutOfRange`). Bounce and wall-hit lines were filtered out, so a bounce or wall correction after a release is not ruled out (earlier unfiltered logs show Bounce and WallHit corrections of 4 to 7 studs on the client at the 100 label). The capture now keeps those lines for 3.5 s after each release. Also note that `HitsPerPanel` was raised to 60 at runtime, so an opponent Panel bounces the Ball instead of breaking | pending |
+| Owner rubber band on a normal Strike (recorded clip) | 100 ms label (client-1 playing) | The developer recorded a rubber band that "happened upon just striking normally" (a single frame: a trail runs from the owner up and away, then turns sharply back toward the owner). The matching event in the capture is request 105: the client predicted the Strike (drawn Ball 7.9 studs, reach 8) and drew the hit, but the server refused it as `Unreachable`: the claimed position was 6.36 studs from the server's position for the Player (claim (-6.59, 14.07), server (-0.24, 13.87)), over the 4.4-stud allowance. The `Correct` then moved the drawn Ball 27.99 studs in one frame (excess 26.9; drawn-to-server gap 31.6). This is a Strike refusal after movement, not a Power release. The summary line counts `Unreachable=2` for the whole session. The developer confirmed there was no dash: they were walking toward the Ball to strike. The allowance is `WalkSpeed` times the speed tolerance times `Strike.ClaimWalkSeconds` (0.25 s, about 4.4 studs), sized for lower latency; at 100 ms each way the server's copy of a walking Player lags the client's claim by about 0.4 s of walking (6.36 studs here), so a walking owner can be refused as `Unreachable` after the client has already drawn the hit. A hypothesis, consistent with the numbers but not yet confirmed. **60 ms follow-up (same session, walking strikes):** about 13 of the developer's Strikes, 2 refused, none `Unreachable` (claim gaps 1.9 and 2.2 studs against a 4.4 allowance). The snap the developer reported there ("bug") best matches request 132: a predicted Strike refused as `StaleContext` (the Court's generation had changed since the previous Strike), after which the client ignored the answer (`ignored=EarlierGenerationRequest`) and the drawn Ball moved 12.2 studs in one frame. Request 131 was a plain Strike at 8.4 studs that the client did not predict (reach 8) but the server accepted (the drawn-to-server gap was 39.6 studs, blended to an excess of 1.4). The 60 ms sample is too small to say the walking-allowance hypothesis is wrong; it only did not show up. **Second 60 ms walking run (10 Strikes, requests 133 to 142):** all 10 accepted, claim gaps 0 to 2.5 studs (allowance 4.4), 9 predicted with `rawError` 0.55 to 2.97 and excess 0.08 to 0.64 studs. The one snap the developer reported ("bug again snap") matches request 142: the Ball was 8.97 studs from the Player, past the client's 8-stud reach, so the client did not predict it (`predict=OutOfRange`), but the server accepted it (its limit is 10). The drawn Ball was 39.5 studs from the server's when the answer arrived, and the blended correction moved 10.0 studs in one frame (excess 8.6). The same pattern appeared at 100 ms (requests 84 and 92, ball 10.2 to 10.3 studs away) and at 60 ms (request 131, 8.4 studs; excess 1.4). So the recurring snap is a Strike pressed when the Ball is between the client's reach (8) and the server's limit (10): the client shows nothing, then the Ball jumps. This is separate from the `StaleContext` snap (request 132) and the `Unreachable` snap (request 105, 100 ms), which each happened once. See also the three `OutOfRange` refusals (requests 101, 108 and 120): not predicted, so only a late reaction, small corrections | pending |
+| A3, E1 | pending | pending | pending |
+
+**Opponent run, 60 ms label, scripted (2026-12-12).** The agent ran 6 captures and releases on client-2 through `PowerBurstReproHarness.runMovingTrialsAsync` (`Action=Release`, `ClickDistance=4`, `FlightSeconds=0.35`, `ReleaseDelaySeconds=0.6`) while client-1 observed. `HitsPerPanel` was raised to 60 at runtime, not saved. Both clients render at about 15 fps. A first run of 6 was lost: a new Match began after the second trial and moved the seat; two trials of it were valid and are not counted below.
+
+- All 6 trials were accepted by the server (`Captured` then `Struck`), with every request about 0.14 s old and no rewind clamp.
+- **Observer capture pull-back** (client-1's `Capture` settle): peak one-frame move 2.59 to 3.07 studs, no teleport.
+- **Observer view of the Power release** (client-1's `PowerStrike` settle): the gap between the drawn held Ball and the server's Ball was 25.0 to 30.1 studs, under the 40-stud limit, so each was drawn as a blended Redirect, never a slide. Peak one-frame move 10.9 to 13.4 studs; excess beyond the Ball's own travel (`peakSpeedExcess`) 3.8 to 6.3 studs, against the 2-stud target. This matches slice 4a (excess not met at 15 fps) and is not a new regression.
+- The release always aimed from client-2's fixed seat toward client-1; a release from the side was not run.
+- **Side-angle run (same day).** Client-2 was rotated 40 degrees on its own client (position about (6.9, -9.1) in Court coordinates) and ran 6 more trials: all 6 accepted by the server (`Captured` then `Struck`, every request 0.14 s old, no clamp). The log buffer dropped lines and client-1's trace kept only 2 trials of this run, so the observer numbers are 2 samples, not 6: capture pull-back peak one-frame move 5.06 and 5.48 studs; release gap 28.7 and 17.7 studs (both blended Redirects), peak one-frame move 15.0 and 15.9 studs, excess 7.9 and 7.1 studs. These are larger than the straight run (pull-back 2.6 to 3.1, excess 3.8 to 6.3), but 2 samples cannot separate the angle from the 15 fps frame rate or from the human's own Strikes happening in the same Match.
+- **100 ms label, angled (same day).** Client-1 was set to 100 ms each way, no jitter or loss, and client-2 ran 6 more angled trials. Client-1's trace kept all 6 (12 settles). Observer capture pull-back: peak one-frame move 1.45 to 1.79 studs in 5 trials and 4.86 in the first, which started as the profile took effect. Observer Power release: the gap between the drawn held Ball and the server's Ball was 18.7 to 19.0 studs (all blended Redirects, none slid), message age 0.17 s; peak one-frame move 14.4 to 22.1 studs and excess 12.3 to 14.0 studs against the 2-stud target. The release excess is larger than at the 60 ms label (7 to 8 studs on the 2 angled samples, 3.8 to 6.3 straight), as the extra 80 ms of round trip adds about 0.08 s times the 90 stud/s Power speed. The developer's verdict on how it looked is pending. This is a scripted number at about 15 fps; the 100 ms release was not judged for rewind clamping.
+- **Not run:** an opponent's Strike racing the capture (needs a second scripted press at a precise moment), the poor profile, and a human verdict on the 100 ms run.
+
+## 2026-12-11: D3 queued release, verified with two scripted clients
+
+D3 of the [ball interaction review](architecture.md#d3-record-2026-12-11-queued-release-built-verified-in-studio-with-scripted-clients): a Strike pressed while the owner's capture is pending is queued once, sent as the release on confirmation, and dropped on refusal. Scripted fixtures only; no human input, no feel verdict.
+
+**Setup.**
+- Studio verified as Wreck Ball, place `130614782331682`, universe `10782084230`, with Rojo applying (`queuedReleaseAim` found in Studio).
+- Two-client multiplayer playtest in a Breakthrough Match Court, `Breakthrough.HitsPerPanel` raised to 60 at runtime (not saved). Owner (Player1, client-1) walked with a client-side `Humanoid:MoveTo` to about (0, 11.7); a server-side `MoveTo` did not move the client's character.
+- The moving fixture used `Action=Release`, `ClickDistance=4`, `FlightSeconds=0.35` and `ReleaseDelaySeconds=0.03`, so the Strike press falls 0.03 s after the Q, inside the capture's round trip.
+- 60 label: 60 ms each way, 0 jitter, 0 loss, on client-1. Inherited profile: out 55/30/0.5%, in 60/20/0.4%. Both clients ran at about 15 fps.
+- The profile was restored to out 55 ms, 30 ms jitter, 0.5% loss; in 60 ms, 20 ms jitter, 0.4% loss, and the playtest was ended.
+
+**Results.**
+
+| Case | Trials | Queued | Release sent | Normal Strikes sent | Server |
+| --- | --- | --- | --- | --- | --- |
+| 60 label, owner at (0, 16), warm-up | 4 valid | 4 | 4, each once, predicted | 0 | Captured, Struck ×4 |
+| 60 label, owner at (0, 11.7) | 10 | 10 | 10, each once, predicted | 0 | Captured, Struck ×10 |
+| 60 label, capture forced to be refused (a pending miss set 0.03 s after the click) | 3 | 3 | 0 | 0 | Missed ×3; client `outcome=Refused` |
+| Inherited profile | 5 | 5 | 5, each once | 0 | Captured ×5; Struck ×4, StaleContext ×1 |
+
+Notes:
+- The first two warm-up trials were refused as `NotLaunched` (fixture start, nothing queued).
+- A queued release was sent about 0.25 to 0.32 s after the press, right after the provisional `outcome=Confirmed` (gap 0.92 to 0.98 studs).
+- In the refused trials the server received only the capture, so the queued press was never sent and no Normal Strike followed.
+- The inherited-profile `StaleContext` (request 43) was sent once and refused before any range check. The Match changed in the same minute (Match 7 to 10: the repeated releases broke Player2's Panel 2). I took it as the Court being replaced under the request, not as an input fault, but I did not isolate it. The next request was a Normal Strike on a stopped Ball in the new Match.
+
+**Not measured.** A human press; a poor profile; a queued press while walking or dashing; a refusal other than a pending miss (`StrikeResult`, timeout); a second press while one is queued (the code ignores it, not exercised); release accuracy beyond the server's `Struck` answer.
+
+## 2026-12-11: Slice 5 capture judged at its click, verified with two scripted clients
+
+Slice 5 of the [ball interaction review](architecture.md#slice-5-record-2026-12-11-capture-judged-at-its-click-d1-built-verified-in-studio-with-scripted-clients) (decision D1). Scripted fixtures only; no human input, no human feel verdict.
+
+**Setup.**
+- Studio verified as Wreck Ball, place `130614782331682`, universe `10782084230`, with Rojo applying (the new `_GetSampleClock` and `predictCapture` were found in Studio).
+- Two-client multiplayer playtest in a Breakthrough Match Court, with `Breakthrough.HitsPerPanel` raised to 60 at runtime on the playtest server (not saved).
+- The scripted owner (Player1) was walked with `Humanoid:MoveTo` to about (0, 10.7) and later (0, 11.5) in Territory1 (x ±12, y 8 to 24). The observer (Player2) stood at (0, −16).
+- The moving fixture used `Action=Capture`, `ClickDistance=4` and `FlightSeconds=0.35` at the labels. The poor profile used Speed 40 and a 0.7 s flight.
+- Labels used 0 jitter and 0 loss. The poor profile was 150 ms, 100 ms jitter, 0.5% loss each way.
+- Both clients rendered at about 15 fps.
+- The profile was restored to out 55 ms, 30 ms jitter, 0.5% loss; in 60 ms, 20 ms jitter, 0.4% loss, and the playtest was ended.
+
+**Runs discarded.** Two 20-trial runs at the 60 label are excluded:
+- In the first, the owner stood at (0, 16), and the leaving Ball bounced off the far wall right after the click. At receipt it was only about 5 studs away, so the old receipt-time rule would have accepted it too.
+- In the second, a server-side teleport of the client-owned character did not take, and the owner was still at (0, 16).
+- One poor-profile run happened after the owner's character was reset to (0, 16). Its rows below are kept only for the freeze measures.
+
+**Rules fixture** (`PowerBurstReproHarness.checkRules`): 56 of 56 checks passed, including the new click-time cases. `checkEnergy`: 24 of 24.
+
+**Leaving captures** (the Ball has passed the owner and is moving away; pressed at 3.3 to 4.9 studs, or 5.8 to 8.5 where the rewind was clamped).
+
+| Label (ms) | Request age (s) | Trials | Server | At the judged click (studs) | At receipt (studs) | Owner freeze | Confirm gap (studs) | Owner confirm excess | Observer peak one-frame move |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 0 | 0.077 to 0.080 | 10 | Captured 10 | 3.5 to 4.6 | 8.0 to 9.0 | 10 frozen, 10 confirmed | 0.94 to 1.03 | 0.58 to 0.63 | 2.3 to 3.0 |
+| 60 | 0.128 to 0.148 | 20 | Captured 20 | 3.7 to 4.9 | 11.0 to 12.7 | 20 / 20 | 0.89 to 1.07 | 0.56 to 0.66 | 2.2 to 2.5 |
+| 100 | 0.177 to 0.184 | 20 | Captured 20 | 3.3 to 4.7 | 11.4 to 12.0 | 20 / 20 | 0.86 to 1.18 | 0.56 to 0.73 | 2.3 to 4.0 |
+| Poor (Speed 40) | 0.238 to 0.307, all clamped | 12 | Captured 12 | 5.8 to 8.5 (sampled at the limit) | 9.5 to 11.0 (7 of 12 over 10) | 12 / 12 | 0.85 to 3.64 | 0.53 to 2.24 | 2.3 to 5.2 |
+| Poor, owner at (0, 16), freeze only | 0.271 to 0.313, all clamped | 12 | Captured 12 | 5.7 to 6.9 | 5.6 to 6.8 | 12 / 12 | 1.41 to 2.23 | 0.86 to 1.38 | 6.0 to 7.5 |
+| Inherited profile | 0.144 to 0.169 | 8 | Captured 8 | 3.6 to 4.6 | 10.6 to 11.9 | 8 / 8 | 0.87 to 1.05 | 0.54 to 0.69 | 2.1 to 3.9 |
+
+How to read the table:
+- "At receipt" is how far the Ball was at the moment the old rule judged the capture. Any value over 10 studs would have been refused before slice 5: 20 of 20 at the 60 and 100 labels, 8 of 8 on the inherited profile and 7 of 12 on the poor profile. The slice 1 baseline refused 3 of 3 and 4 of 4 in those cells.
+- The confirm gap is the distance from the frozen `State` to the server's hold.
+- Owner confirm excess is the confirmation's settle `peakSpeedExcess`. The owner's drawn Ball no longer jumps; slice 1 measured jumps of 3.0 to 9.3 studs at the labels.
+- The observer column is the `Capture` settle's peak one-frame move during the blended pull-back. It is not a teleport, but the drawn-to-held gap itself was not logged.
+- Press to the first rendered frame was 1.7 to 53 ms at about 15 fps, which is the next frame.
+- In the poor cells every request was older than the 0.2 s limit. The server sampled at the limit, later than the click, so its hold was ahead of the client's freeze by the Ball's speed times the excess age. That is where the 3.64-stud gap comes from, above the 2-stud target.
+
+**Other checks.**
+- 60 label, approaching captures: 5 of 5 captured, frozen and confirmed (gap 0.93 to 1.07).
+- 60 label, capture then release (4b regression): 5 of 5 captured and released (`Struck`). The release was predicted 5 of 5 with `rawError` 0.000.
+- 60 label, forced refusal. The server set a pending miss just after the click, 3 times. All 3 were refused as `Missed`; the client logged `outcome=Refused` and rolled back through the Redirect. The `Correct` settle had a peak one-frame move of 4.8 to 5.5 studs, at most 1.7 beyond the Ball's own travel.
+- Inherited profile, Normal Strike smoke: 3 of 3 predicted and struck, `rawError` 2.31 to 2.49 (4b's smoke: 2.16 to 2.34).
+- No false freezes: none of the 92 unforced freezes in the recorded cells was refused, superseded or timed out.
+
+**Not measured.**
+- A natural refusal (a `StrikeResult` answer, a Superseded freeze, a Timeout).
+- An opponent's Strike racing the capture.
+- The drawn-to-held gap on the observer.
+- A walking or dashing owner, a human press, a normal frame rate, and Free Battle.
+- The `Resume` after an unreleased hold still jumps as before (settle excess up to 9.2 studs); slice 5 did not change it.
+
+## 2026-12-11: Slice 4b owner release prediction and the D2 guard, verified with two scripted clients
+
+Slice 4b of the [ball interaction review](architecture.md#slice-4b-record-2026-12-11-owner-release-prediction-and-the-d2-guard-built-verified-in-studio-with-scripted-clients). Scripted fixtures only; no human input, no human feel verdict.
+
+**Setup.** As for slice 4a: Studio verified as Wreck Ball, place `130614782331682`, universe `10782084230`, Rojo applying (the new `predictRelease` code was found in Studio). Two-client multiplayer playtest; the scripted owner (Player1) stood at (0, 16) in a Breakthrough Match Court and aimed straight at the observer (Player2) at (0, −16). `Breakthrough.HitsPerPanel` was raised to 60 at runtime on the playtest server (not saved). The moving fixture captured the Ball and pressed Strike 0.8 s later unless stated. Labels used 0 jitter and 0 loss; the poor profile was 150 ms, 100 ms jitter, 0.5% loss each way with Speed 40 and a 0.7 s flight. Both clients rendered at about 15 fps. The profile was restored to out 55 ms, 30 ms jitter, 0.5% loss; in 60 ms, 20 ms jitter, 0.4% loss, and the playtest was ended.
+
+**Rules fixture** (`PowerBurstReproHarness.checkRules`): 44 of 44 checks passed. The server is unchanged by 4b.
+
+**Owner's view of their own release.** `rawError` is the equal-time distance between the predicted and server Ball on the answer; `peakSpeedExcess` is the largest one-frame drawn move beyond the Ball's own travel, over the prediction and the answer's settle.
+
+| Label (ms) | Answer age (s) | Releases | Predicted | Server | `rawError` (studs) | Owner `peakSpeedExcess` | Peak one-frame move |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 0 | about 0.071 | 5 | 5 | Struck 5 | 0.000 ×5 | 0.004 to 0.058 | 6.1 to 7.5 |
+| 60 | about 0.137 | 8 (5 at 0.8 s, 3 at 0.95 s) | 8 | Struck 8 | 0.000 ×8 | 0.01 to 0.19 | not recorded |
+| 100 | 0.172 to 0.179 | 5 | 5 | Struck 5 | 0.000 ×5 | 0.02 to 0.08 | not recorded |
+| Poor (150, 100 jitter, 0.5% loss, Speed 40) | 0.26 to 0.31 | 5 | 5 | Struck 4, `StaleCapture` 1 | 1.599, 9.378 (3 outside the comparison window) | 0.005 to 0.086 | 2.7 to 7.4 |
+| Inherited profile (55/30/0.5 out, 60/20/0.4 in) | 0.129 to 0.154 | 3 | 3 | Struck 3 | 0.000 ×3 | 0.016 to 0.023 | 8.1 |
+
+The Ball now leaves the held spot on the next rendered frame after the press (19 to 34 ms from press to first moved frame in an earlier label-0 run), where before 4b it waited for the round trip and then jumped 15 to 28 studs. With the request younger than the 0.2 s rewind limit, the server's release matched the prediction exactly. On the poor profile two accepted releases were 0.30 to 0.32 s old, so the server started them at the rewind limit (`rewindClamped=true`) about 0.1 s after the predicted click; the 9.4-stud `rawError` is that lead, and the blended answer absorbed it with excess under 0.05 studs.
+
+**D2 guard at the 60 label.**
+- Press 1.05 s after capture: 3 of 3 `predict=NearExpiry`, sent unpredicted, refused `StaleCapture` as D2 requires. The expiry `Resume` applied as before (`rollback=false`, jump about 6.1 studs); the refusal's `Correct` settled with excess 0.01 to 5.2.
+- Press 1.0 s after capture (the boundary: request age 0.139 s against a 0.137 s margin): 2 predicted and struck, 1 predicted and then refused. That `Resume` arrived as a rollback (`rollback=true`, jump 0); the blended slide back peaked at **19.3 studs in one frame** (excess 15.4) at 15 fps.
+- Poor profile: one predicted release reached the server 0.586 s after its click (jitter or a lost packet), longer than any recent inbound age, and was refused `StaleCapture`. The expiry `Resume` rolled the prediction back (`rollback=true`); the `Correct` that followed blended in with 1.05 studs of error (peak one-frame move 2.7, excess 0.005). The slide of the `Resume` itself was not measured separately, since the `Correct` replaced its settle trace 0.17 s later.
+
+**Observer.** At label 0 the observer redirected as in 4a (excess 3.3 to 4.6). At the 60 label it slid (peak 14 to 18 studs, excess 6 to 10): the owner aims straight at the observer, so the server Ball enters the observer's reach at once, `getRedirectDeadline` returns nil and the Ball slides by design. This is the fixture's seat geometry, not a 4b regression; a side angle would exercise the Redirect.
+
+**Normal Strike smoke** (inherited profile): 3 of 3 predicted and struck, `rawError` 2.16 to 2.34. The Normal path changed only by passing the speed key to `redirectState` and refusing to predict during a pending release; no pre-4b figure exists for this fixture, so this is a smoke check, not a comparison.
+
+**Not measured.** A human press, a normal frame rate, walking or dashing owners, a Tier checkpoint during the hold, the HUD `Released` cue on screen (only its code path), Free Battle, and more than 8 samples in any cell. The rollback slide needs a human verdict in slice 7.
+
+## 2026-12-11: Slice 4a release start and observer routing, verified with two scripted clients
+
+Slice 4a of the [ball interaction review](architecture.md#slice-4a-record-2026-12-11-server-release-start-and-observer-routing-built-verified-in-studio-with-scripted-clients). Scripted fixtures only; no human input, no human feel verdict.
+
+**Setup.** Studio verified as Wreck Ball, place `130614782331682`, universe `10782084230`, Rojo 7.7.1 applying (confirmed by finding the new code in Studio). Two-client multiplayer playtest: the scripted owner stood still in a Breakthrough Match Court and the other client was the observer in the same Court. The Match ends after a few idle rounds, so the fixture waited for a Court holding both Players, and the playtest server raised `Breakthrough.HitsPerPanel` to 60 at runtime to keep the Match alive (not saved, no source change). Network profile set per label (jitter 0, loss 0 for 0, 60 and 100), the poor profile at 150 ms, 100 ms jitter, 0.5% loss each way with Speed 40 and a 0.7 s flight (as in slice 1). The profile was restored to out 55 ms, 30 ms jitter, 0.5% loss; in 60 ms, 20 ms jitter, 0.4% loss, and both playtests were ended. Both clients rendered at about 15 fps (0.067 s a frame), so one-frame moves are coarse.
+
+**Rules fixture** (`PowerBurstReproHarness.checkRules`, after a fix to its new release cases that left the Court at Tier 4, whose 24-stud carry hit a wall): 44 of 44 checks passed, including "late release accepted", "release starts at its click, not at receipt", "release is carried forward from the held position to now" and "release start is clamped to the rewind limit". "Expiry restores incoming velocity" still passes, so the slice 3 gap is untouched.
+
+**Observer's view of a release** (the other Player's Power release; `C message kind=Strike power=true`, then the `PowerStrike` settle trace). The gap is the distance from the drawn held Ball to the server's Ball at receipt (`error`). Before 4a the same event was applied unblended, so the Ball popped by about that gap in one frame (computed from the gap, not re-measured).
+
+| Label (ms) | Observed receipt age (s) | Releases seen | Gap (studs) | Drawn how | Peak one-frame move | Peak excess one-frame move |
+| --- | --- | --- | --- | --- | --- | --- |
+| 0 | 0.077 | 6 settle samples, 7 messages | 13.2 to 16.1 | Within 40: Redirect, 7/7 | 3.2 to 10.0 | 4.75, 4.71, 5.28, 5.23, 1.75, 1.76 |
+| 60 | 0.128 to 0.145 | 5 | 32.0 to 34.0 | Within 40: Redirect, 5/5 | 4.6 to 6.8 | 3.5 to 4.2 |
+| 100 | 0.177 to 0.180 | 5 | 41.3 to 43.3 | **Over 40: slid, 5/5** | 9.2 to 16.3 | 3.0, 9.4, 9.6, 10.0, 15.1 |
+| Poor (150, 100 jitter, 0.5% loss, Speed 40) | 0.228 to 0.321 | 4 of 5 logged | 35.5 to 42.7 | Within 40: 2 (Redirect); over 40: 2 (slid) | 8.6 to 12.4 | 4.3, 7.9, 9.8, 11.3 |
+| Inherited profile (55/30/0.5 out, 60/20/0.4 in) | 0.136 to 0.153 | 3 | 26.0 to 27.1 | Within 40: Redirect, 3/3 | 11.9 to 14.7 | 9.3 to 9.7 |
+
+The trace does not say which path drew a release (`blended` is true for both), so "Redirect" and "slid" above follow from the gap against the 40-stud limit, which is the code’s own test, plus the larger peaks of the slid cases.
+
+The observer's Ball now leaves the held spot along the release line with no teleport: the largest one-frame move is 3 to 15 studs where the old unblended apply moved the drawn Ball by the whole gap (13 to 43 studs) in one frame. The target of p95 ≤ 2 studs excess was **not met**: at 15 fps the Redirect's catch-up (up to 2 times the server Ball's speed) alone adds 4 to 6 studs a frame, and excess ranged 1.75 to 15.1. That target needs a run at a normal frame rate, so no pass is claimed. Gaps above `REDIRECT_MAX_GAP_STUDS` (40) slid, as designed: every release at the 100 label (gap 41 to 43) and two of four on the poor profile. D4 predicts a gap of about 90 studs/s times both delays, so the 40-stud limit is crossed at about the 100 label for Power releases. Whether to raise it is a tuning decision, not made here.
+
+**Server side.** Every logged release was accepted at the labels and the poor profile (4/4 at label 0 in the first run, 3/3 on the inherited profile, 4 of 5 on the poor profile). The poor profile's fifth release reached the server 0.604 s after its click (jitter) and was refused as `StaleCapture`: expiry won at receipt, as D2 requires. The poor profile also exercised the rewind clamp: requested 0.307 and 0.322 s, used 0.200 s, `rewindClamped=true`. At label 0 the first trace read `rewindClamped=true` for a 0.070 s request used as 0.053 s, because `UsedRewind` was measured from the heartbeat instead of the request; fixed to use the request's age as `TryStrike` does, confirmed on the inherited profile (`rewind=0.139 rewindClamped=false`). Three Normal Strikes on the same fixture were accepted 3/3; `TryStrike` is untouched, so this is a smoke check, not an acceptance rate.
+
+**A cost the owner now pays until 4b.** The owner's own release is unchanged (unpredicted, capture branch), but the server's release is now earlier than receipt, so the owner's drawn Ball jumps further when it arrives: 25.5 to 28.4 studs on the inherited profile at receipt age 0.14 to 0.16 s, against 15.4 studs at the 60 label in the slice 1 baseline. The extra is about the Ball's speed times the outbound delay (D4). Slice 4b (owner prediction) is what removes it, so 4a alone should not ship to players without 4b.
+
+**Not measured.** Walking or dashing defenders, the owner's prediction (not built), a human press, a normal frame rate, Free Battle, more than 7 samples in any cell, and the Redirect handover to a defender in reach. Trials 3 and 4 of the first label-0 run were in a new Court after the Match ended, so the observer had no view of them and they are excluded.
+
+## 2026-12-11: Slice 1 ball interaction baseline
+
+Approved slice 1 of the [ball interaction review](architecture.md#ball-interaction-review-05-step-5-2026-12-11-investigation-report-awaiting-developer-review) (diagnostics and baseline; implementation record in the [architecture notes](architecture.md#slice-1-record-2026-12-11-diagnostics-and-baseline-implemented)). No behavior changed.
+
+**Setup.** Studio verified as Wreck Ball, place `130614782331682`, universe `10782084230`, Rojo 7.7.1 synced. One-client multiplayer playtest, scripted Player1 standing still in the Practice Court, Ball seeded by the new moving fixture (straight, wall-clear, 0.5 s flight at Speed 60; the poor profile used Speed 40 and 0.7 s because the Court is 40 by 50 studs). Network emulation set per label, then restored to the inherited 55 ms / 30 ms jitter / 0.5% loss out and 60 ms / 20 ms / 0.4% in; playtest ended.
+
+**The label is not the delay.** Label 0 ms observed about 0.075 s each way (receipt ages below), so rows use observed one-way receipt age. The client rendered at about 15 fps (render step about 0.067 s), which sets the 1 to 52 ms first-feedback times below.
+
+| Label (ms) | Observed receipt age (s) | Normal Strike, predicted | Capture, Ball approaching | Capture, Ball leaving | Release (after a capture) |
+| --- | --- | --- | --- | --- | --- |
+| 0 | 0.075 | 4/4 Struck; raw error 1.80 to 2.04, presented error 4.0 to 4.8 | 3/3 Captured; drawn Ball jumped 3.0 to 4.9 | 3/3 Captured (receipt distance 7 to 8, path folded by a bounce); jump 1.3 to 2.3 | 3/3 Struck; jump 8.5; hold age 0.80 s |
+| 30 | 0.109 | 3/3; raw 1.8 to 1.9 | 3/3; jump 3.6 to 6.3 | 3/3 Captured at receipt distance 9 (limit 10) | 3/3 Struck; jump 11.2 |
+| 60 | 0.142 | 3/3; raw 1.74 to 1.91 | 3/3; jump 8.3 to 9.3 | **0/3: OutOfRange**; receipt distance 11 to 12, click-time distance 3.5 to 4.5 | 3/3 Struck; jump 15.4 |
+| 100 | 0.175 | 3/3; raw 1.98 to 2.01 | 3/3; jump 5.6 to 7.6 | **0/3: OutOfRange**; receipt distance 13, click-time 3.2 to 3.3 | 3/3 Struck; jump 18.3 |
+| 150, 100 jitter, 0.5% loss (Speed 40, 0.7 s flight) | 0.225 to 0.326 | 4/4 Struck; presented error 8.3, 6.7, 3.1, 1.3 | 2 Captured (jump 7.6 to 8.3); the harness reported only 2 of 4 trials, and two presses were dropped by local gates (NoBall, NotMoving) without being matched to trials | **0/4: OutOfRange**; receipt distance 11.7 to 13.0, click-time 4.1 to 5.4 | 3 Struck (jump 26.8 to 30.8, hold age 0.73 to 0.85 s); **1 lost: the release click went out before the capture was confirmed and the server answered `BallHeld`** |
+
+Hold expiry (Resume) jumped the drawn Ball 4.8 (0), 6.3 (30), 8.6 to 9.4 (60) and 6.6 to 7.6 (100 label) studs. Every release landed inside the hold with 0.15 to 0.27 s to spare in the poor profile. Cells have 3 or 4 trials: they show what happens, not rates or p95.
+
+**What this establishes.**
+- Causes 3 and 4 are observed: a capture of a leaving Ball is refused once the round trip carries it past the 10-stud server reach, although the press was 3 to 5 studs away; and an accepted capture, release or resume pulls the drawn Ball back about its speed times the one-way age (3 to 18 studs here, 27 to 31 on the poor profile).
+- Cause 7 is observed: a release clicked before capture confirmation is lost (`BallHeld`).
+- Local gates drop presses without any cue (cause 1/8): two presses in the poor-profile run sent nothing (gates NoBall and NotMoving), so two approach trials produced no request.
+- The Normal Strike raw error is about 1.8 studs at every label, so it is not delay-driven. Hypothesis, untested: the client's fixed clock mapping differs from the server's by about 30 ms (client sample clock 13.050 against the server's 13.033 in one trial).
+
+**Limits.** A stationary Player only; no walking or dashing defender and no opponent's view. The leave-case path includes one wall bounce. The poor profile used different Ball speed and flight time, so it is not comparable to the labels. Results come from my fixtures (scripted clicks, one client), not a human. The summarizer's new sections were not run on a full capture; numbers were read from Studio logs. Duplicate effects were not instrumented.
+
+**Checks.** Selene (0 errors/warnings), StyLua, a Rojo scratch build and `git diff --check` passed. Summarizer: the legacy keys of the 2026-12-06 capture are unchanged except `PeakExcessMoveStuds` (previously 0 samples through a parser quirk, now 68); the new sections were run against a short hand-written sample only.
+
+**Next.** The refused leaving captures and the lost early release give the data slice 5 and slice 4 were waiting on. Decisions remain with the developer.
+
 ## 2026-12-11: FFA preset back to two Players; ball interaction feel scope
 
 **Preset.** Developer decision: FFA is last Player standing, so two Players are a valid Match; `TestMatch.MinPlayers` is 2 again (the 2026-12-09 value of 3 is superseded). Solo Practice is a Studio waiting and debugging court, not a player-facing mode. README and the [architecture record](architecture.md#studio-ffa-test-preset-2026-12-09) updated. Selene (0 errors/warnings), StyLua, a Rojo scratch build and `git diff --check` passed.

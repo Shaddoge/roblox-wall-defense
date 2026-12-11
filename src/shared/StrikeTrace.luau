@@ -51,6 +51,16 @@ export type CourtTrace = {
 	-- The course the sampled state belongs to, and the Court's latest
 	SampledCourseId: number?,
 	CurrentCourseId: number?,
+	-- The striker's distance to the ball as it is when the request is judged,
+	-- against Distance, which is as of the click
+	ReceiptDistance: number?,
+	-- Which floor (Generation or Geometry) held SampleClock later than the click
+	SampleFloor: string?,
+	-- A release: seconds since the capture was accepted, and until it expires
+	-- (negative once past the deadline), and the click's age at the capture
+	HoldAge: number?,
+	HoldRemaining: number?,
+	ClickAfterCapture: number?,
 }
 
 local Module = {}

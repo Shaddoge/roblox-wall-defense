@@ -115,7 +115,12 @@ type CaptureState = {
 	Id: number,
 	Owner: Player,
 	Character: Model,
+	-- Server time of the moment the capture was judged at, near its click; a
+	-- release clicked before it is refused
 	StartedAt: number,
+	-- The Court clock the Ball was held at, the earliest a release can start
+	HoldClock: number,
+	-- Counted from the server's acceptance, so latency never shortens the hold
 	ExpiresAt: number,
 	IncomingVelocity: Vector2,
 	IsOwnerCurrent: () -> boolean,
@@ -798,12 +803,28 @@ function Module.GetCapture(self: Court): CourtBallMessage.Capture?
 		else nil
 end
 
-function Module._CaptureBoundary(self: Court)
+-- recordClock is when the new course begins, the Court clock by default
+function Module._CaptureBoundary(self: Court, recordClock: number?)
 	self._CaptureBoundaryAt = workspace:GetServerTimeNow()
 	self._CourseId += 1
 	self._BallClock = self._Clock
 	table.clear(self._History)
-	self:_Record(self._Clock, self._Ball.Position, self._Ball.Velocity)
+	self:_Record(recordClock or self._Clock, self._Ball.Position, self._Ball.Velocity)
+end
+
+--[[
+	The Court clock a request clicked rewindSeconds ago is judged at: no more
+	than Strike.MaxRewindSeconds back, and never before the current generation
+	began or the last Panel change. Also returns the rewind used and the clock
+	asked for before those floors. Strikes and captures share it.
+]]
+function Module._GetSampleClock(self: Court, rewindSeconds: number): (number, number, number)
+	-- A NaN fails the test and counts as no rewind
+	local rewind = if rewindSeconds >= 0 then math.min(rewindSeconds, WallDefenseConfig.Strike.MaxRewindSeconds) else 0
+	-- The ball was last simulated at the Clock, up to a step before real time
+	local requestedClock = math.min(self._Clock, self._Clock + self._Accumulator - rewind)
+	local sampleClock = math.max(requestedClock, self._GenerationClock, self._GeometryClock)
+	return sampleClock, rewind, requestedClock
 end
 
 function Module._ResumeCapture(self: Court)
@@ -841,11 +862,61 @@ function Module._UpdateCapture(self: Court)
 	end
 end
 
+--[[
+	Studio diagnostics only (see StrikeTrace). Fills in where the ball is now
+	and where TryCapture judges it, as of the click, so the distance at receipt
+	can be compared with the one admission used. Changes nothing. Call before
+	TryCapture, which clears the history this reads.
+]]
+function Module.TraceCaptureSample(
+	self: Court,
+	trace: StrikeTrace.CourtTrace,
+	playerPosition: Vector2,
+	rewindSeconds: number
+)
+	local sampleClock, rewind, requestedClock = self:_GetSampleClock(rewindSeconds)
+	local threshold = WallDefenseConfig.Strike.Radius + WallDefenseConfig.Strike.ServerToleranceStuds
+
+	trace.RequestedRewind = rewindSeconds
+	trace.UsedRewind = rewind
+	trace.Clock = self._Clock
+	trace.Accumulator = self._Accumulator
+	trace.DroppedSeconds = self._DroppedSeconds
+	trace.CurrentPosition = self._Ball.Position
+	trace.ReceiptDistance = (self._Ball.Position - playerPosition).Magnitude
+	trace.Threshold = threshold
+	trace.SampleClock = sampleClock
+	trace.CurrentCourseId = self._CourseId
+	if sampleClock > requestedClock then
+		trace.SampleFloor = if sampleClock == self._GeometryClock then "Geometry" else "Generation"
+	end
+
+	local ball, strikeClock, sampledCourseId = self:_GetBallAt(sampleClock)
+	if ball ~= nil then
+		trace.StrikeClock = strikeClock
+		trace.SampledPosition = ball.Position
+		trace.SampledVelocity = ball.Velocity
+		trace.SampledCourseId = sampledCourseId
+		trace.Distance = (ball.Position - playerPosition).Magnitude
+	end
+end
+
+--[[
+	Holds the Ball for the owner if it was within reach of their claimed Court
+	position when they clicked, rewindSeconds ago. The capture is judged at
+	that moment like a strike (see TryStrike and _GetSampleClock): the Ball is
+	held where it was then, and the course and Wall hits after it are
+	discarded. Unlike a strike, a capture never saves a miss or goal already
+	pending. The hold lasts PowerBurst.HoldSeconds from now, so latency never
+	shortens it. Energy is spent only when every check passes.
+]]
 function Module.TryCapture(
 	self: Court,
 	owner: Player,
 	position: Vector2,
 	courseId: number,
+	rewindSeconds: number,
+	clickTime: number,
 	spendEnergy: () -> boolean,
 	isOwnerCurrent: () -> boolean,
 	origin: CourtBallMessage.Origin?
@@ -864,8 +935,15 @@ function Module.TryCapture(
 		return "Eliminated"
 	end
 	local now = workspace:GetServerTimeNow()
+	-- Tested before the age is clamped, as for a strike
+	if self._LastClockResetAt and clickTime < self._LastClockResetAt then
+		return "ClockDiscontinuity"
+	end
 	if (now - self._ClockOrigin) - self._Clock > WallDefenseConfig.Simulation.MaxCatchUpSeconds then
 		return "ClockDiscontinuity"
+	end
+	if self._CaptureBoundaryAt ~= nil and clickTime < self._CaptureBoundaryAt then
+		return "CaptureBoundary"
 	end
 	if self._MissClock ~= nil or self._PendingGoal ~= nil then
 		return "Missed"
@@ -878,37 +956,62 @@ function Module.TryCapture(
 	if character == nil or humanoid == nil or humanoid.Health <= 0 or not isOwnerCurrent() then
 		return "Dead"
 	end
+
+	local sampleClock = self:_GetSampleClock(rewindSeconds)
+	local lastStrikeClock = self._LastStrikeClock
+	if lastStrikeClock ~= nil and sampleClock < lastStrikeClock then
+		return "Stale"
+	end
+	local ball, holdClock = self:_GetBallAt(sampleClock)
+	if ball == nil then
+		return "NoHistory"
+	end
 	local reach = WallDefenseConfig.Strike.Radius + WallDefenseConfig.Strike.ServerToleranceStuds
-	if not ((position - self._Ball.Position).Magnitude <= reach) then
+	-- Written as not (<=) so a NaN distance is out of range
+	if not ((position - ball.Position).Magnitude <= reach) then
 		return "OutOfRange"
 	end
 	if not spendEnergy() then
 		return "NoEnergy"
+	end
+
+	-- A Wall hit after the hold belongs to a course that never happened
+	local pendingHits = self._PendingHits
+	while #pendingHits > 0 and pendingHits[#pendingHits].Clock > holdClock do
+		table.remove(pendingHits)
 	end
 	self._LastCaptureId += 1
 	self._Capture = {
 		Id = self._LastCaptureId,
 		Owner = owner,
 		Character = character,
-		StartedAt = now,
+		StartedAt = self._ClockOrigin + holdClock,
+		HoldClock = holdClock,
 		ExpiresAt = now + WallDefenseConfig.PowerBurst.HoldSeconds,
-		IncomingVelocity = self._Ball.Velocity,
+		IncomingVelocity = ball.Velocity,
 		IsOwnerCurrent = isOwnerCurrent,
 	}
-	self._Ball.Velocity = Vector2.zero
-	self:_CaptureBoundary()
+	self._Ball = { Position = ball.Position, Velocity = Vector2.zero }
+	self:_CaptureBoundary(holdClock)
 	self.CaptureChanged:Fire(
 		"Capture",
 		self._Ball.Position,
 		Vector2.zero,
-		self:GetTraceStamp(),
-		self._ClockOrigin + self._BallClock,
+		self:GetTraceStamp(holdClock),
+		self._ClockOrigin + holdClock,
 		self:GetCapture(),
 		origin
 	)
 	return "Captured"
 end
 
+--[[
+	Launches the held Ball along the aim as a Power Strike. It starts at the
+	latest of the click, the moment the Ball was held, the rewind limit and the
+	last Panel change, from the held position, and is carried forward to now,
+	so the release counts where the Player saw the Ball. A Wall hit or Miss on
+	the way is handled as for a Strike. The Tier is the one in force now.
+]]
 function Module._ReleaseCapture(
 	self: Court,
 	striker: Player,
@@ -916,7 +1019,8 @@ function Module._ReleaseCapture(
 	aim: Vector2,
 	captureId: number,
 	clickTime: number,
-	origin: CourtBallMessage.Origin?
+	origin: CourtBallMessage.Origin?,
+	trace: StrikeTrace.CourtTrace?
 ): StrikeResult
 	self:_UpdateCapture()
 	local capture = self._Capture
@@ -932,18 +1036,61 @@ function Module._ReleaseCapture(
 	if direction == nil or not BallSimulation.redirect(self._Ball, direction, speeds.PowerStrike, speeds.Max) then
 		return "InvalidAim"
 	end
+	-- Written as not (<=) so a NaN click counts as no rewind
+	local clickClock = clickTime - self._ClockOrigin
+	if not (clickClock <= self._Clock) then
+		clickClock = self._Clock
+	end
+	local releaseClock = math.max(
+		clickClock,
+		capture.HoldClock,
+		self._Clock + self._Accumulator - WallDefenseConfig.Strike.MaxRewindSeconds,
+		self._GeometryClock
+	)
+	if trace ~= nil then
+		-- The rewind a Strike would have used, so rewindClamped reads the same
+		local requested = trace.RequestedRewind or 0
+		trace.UsedRewind = if requested >= 0 then math.min(requested, WallDefenseConfig.Strike.MaxRewindSeconds) else 0
+		trace.SampleClock = releaseClock
+		trace.StrikeClock = releaseClock
+	end
+
 	self._Capture = nil
+	-- A Strike clicked before the release was sent never saw this course
+	self._CaptureBoundaryAt = workspace:GetServerTimeNow()
+	self._CourseId += 1
+	table.clear(self._History)
+	self:_Record(releaseClock, self._Ball.Position, self._Ball.Velocity)
 	self._LastStriker = striker
-	self._LastStrikeClock = self._Clock
-	self:_CaptureBoundary()
+	self._LastStrikeClock = releaseClock
+
+	-- What clients simulate forward from
+	local struckPosition = self._Ball.Position
+	local struckVelocity = self._Ball.Velocity
+	local events = BallSimulation.step(self._Ball, self._Clock - releaseClock, self._Polygon, WallDefenseConfig.Ball)
+	local missEvent: BallSimulation.Event? = nil
+	for _, event in events do
+		self:_Record(releaseClock + event.Time, event.Position, event.Velocity)
+		self:_HoldWallHit(releaseClock + event.Time, event)
+		if event.Kind == "Miss" then
+			missEvent = event
+			self:_OnMiss(releaseClock + event.Time, releaseClock + event.Time, event)
+		end
+	end
+	self._BallClock = self._Clock
+
 	self.BallStruck:Fire(
-		self._Ball.Position,
-		self._Ball.Velocity,
-		self:GetTraceStamp(),
+		struckPosition,
+		struckVelocity,
+		self:GetTraceStamp(releaseClock),
 		origin,
-		self._ClockOrigin + self._BallClock,
+		self._ClockOrigin + releaseClock,
 		self._SpeedTier
 	)
+	if missEvent ~= nil and not self._IsDestroyed then
+		local contactClock = releaseClock + missEvent.Time
+		self.BallEvent:Fire(missEvent, self:GetTraceStamp(contactClock), self._ClockOrigin + contactClock)
+	end
 	return "Struck"
 end
 
@@ -1016,9 +1163,28 @@ function Module.TryStrike(
 		return "ClockDiscontinuity"
 	end
 
+	if trace ~= nil and captureId ~= nil then
+		-- Read before _UpdateCapture, so a hold past its deadline still reports
+		-- how late the request was
+		local held = self._Capture
+		if held ~= nil then
+			trace.HoldAge = now - held.StartedAt
+			trace.HoldRemaining = held.ExpiresAt - now
+			trace.ClickAfterCapture = (clickTime or now - rewindSeconds) - held.StartedAt
+			trace.ReceiptDistance = (self._Ball.Position - playerPosition).Magnitude
+		end
+	end
 	self:_UpdateCapture()
 	if captureId ~= nil then
-		return self:_ReleaseCapture(striker, playerPosition, aim, captureId, clickTime or now - rewindSeconds, origin)
+		return self:_ReleaseCapture(
+			striker,
+			playerPosition,
+			aim,
+			captureId,
+			clickTime or now - rewindSeconds,
+			origin,
+			trace
+		)
 	end
 	if self._CaptureBoundaryAt ~= nil and (clickTime or now - rewindSeconds) < self._CaptureBoundaryAt then
 		return "CaptureBoundary"
@@ -1027,16 +1193,7 @@ function Module.TryStrike(
 		return "BallHeld"
 	end
 
-	-- Written as not (>=) so a NaN counts as no rewind
-	local rewind = if rewindSeconds >= 0 then math.min(rewindSeconds, WallDefenseConfig.Strike.MaxRewindSeconds) else 0
-	-- The ball was last simulated at the Clock, up to a step before real time.
-	-- A rewind never reaches the Ball this generation replaced, nor the walls
-	-- before the last Panel change.
-	local sampleClock = math.max(
-		math.min(self._Clock, self._Clock + self._Accumulator - rewind),
-		self._GenerationClock,
-		self._GeometryClock
-	)
+	local sampleClock, rewind = self:_GetSampleClock(rewindSeconds)
 	if trace ~= nil then
 		trace.UsedRewind = rewind
 		trace.SampleClock = sampleClock
