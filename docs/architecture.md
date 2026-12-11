@@ -142,6 +142,16 @@ Cooldown/hold text is quantized for readability. Ready feedback is one short 120
 
 **Validation and limits.** Solo screenshots covered PC, phone, tablet and Xbox presets; runtime inspection verified console RB/X glyphs and label fit. Phone/tablet targets were disjoint. E sent one Dash request and no Strike input. An isolated two-client Q regression showed Pending, Active, Released, Charging for the owner and no local Active state for the opponent. A later on-screen check accumulated intervening inputs, so its totals cannot establish click isolation. Physical touch/controller, multi-touch, camera drags, exit transitions, Largest text and the native reduced-motion toggle still need manual checks. Native accessibility settings rejected scripted writes. Final artwork, capture VFX and activation shake remain unimplemented. Gameplay, remotes, cooldowns, Energy persistence and fixed capture position are unchanged by this slice. See [shared HUD results](traces/2026-12-07-energy/shared-hud-results.json).
 
+## Studio FFA test preset (2026-12-09)
+
+**Developer request:** make multi-client FFA testing available now with a working flow. This uses the existing Studio harness and Wall Defense mode; production queue and Free Battle integration remain deferred.
+
+**Preset:** `Practice.Enabled` and `TestMatch.Enabled` stay on, `TestMatch.Mode` stays `Breakthrough`, and `TestMatch.MinPlayers` stays 2: FFA is last Player standing, so two Players are a valid Match (developer decision, 2026-12-11). The three-second gather takes up to eight practicing Players. Layout previews and `StrikeOverlapPractice` are off so normal testing uses the actual competitive court; the fixture must stay off because it prepares every two-Player Match.
+
+**Practice's role:** Solo Practice is the Studio waiting and debugging court that `TestMatchService` gathers from (it requires `Practice.Enabled`), not a player-facing mode (developer decision, 2026-12-11).
+
+**Flow and assumptions:** use Studio Server & Clients with two to eight clients. Players enter separate Practice courts, gather into Countdown, play elimination Rounds with persistent survivor Wall HP and Layout contraction, see Results, then return to Practice and gather for a rematch. Eliminated Players wait in the Lobby until Results finish; arrivals during play wait in Practice for the next Match. A single Player stays in Practice. This request is treated as a temporary FFA testing preset, not a new admission system or a roadmap advancement. Startup verification and any limitations are recorded in the [playtest log](playtest-log.md#2026-12-09-studio-ffa-test-preset).
+
 ## Principles
 
 - Server-authoritative gameplay: clients request actions; the server owns admission, eligibility, participants, outcomes, scores, damage, rewards and currency.

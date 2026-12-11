@@ -2,6 +2,28 @@
 
 Newest entry first. Each entry records what was observed, what changed because of it, and the next test. Fun is judged by the developer; record the verdict in their words, not as a claim.
 
+## 2026-12-11: FFA preset back to two Players; ball interaction feel scope
+
+**Preset.** Developer decision: FFA is last Player standing, so two Players are a valid Match; `TestMatch.MinPlayers` is 2 again (the 2026-12-09 value of 3 is superseded). Solo Practice is a Studio waiting and debugging court, not a player-facing mode. README and the [architecture record](architecture.md#studio-ffa-test-preset-2026-12-09) updated. Selene (0 errors/warnings), StyLua, a Rojo scratch build and `git diff --check` passed.
+
+**Live verification (scripted, no network emulation, no human input).** Connected Studio verified as Wreck Ball, place `130614782331682`, universe `10782084230`; Studio source showed `MinPlayers = 2` and `StrikeOverlapPractice = false` before testing, served by the already-running Rojo 7.7.1 on port 34872. Clients were idle, so the Ball broke Panels on its own; phase times come from a playtest-only runtime wrapper on `MatchmakingStateStore.set` (no source change). Server clock seconds:
+
+- Two clients: Match of Player1 and Player2 played to Results; Results ended at 79.0, rematch Countdown at 82.1 with both, Active at 85.1. Player1 lost the rematch (Results 99.6); client 2 then left during Results, which ended at 102.2, and Player1 stayed alone in Practice with no Match for more than 8 s.
+- Four clients: Studio's staggered client startup let the first gather begin with three Players (Player4 loaded later and stayed in Practice). That Match contracted 3 to 2 (Intermission 42.4, Active 47.4) and ended in Results at 50.5. Player4, the late arrival, joined the rematch: Countdown 63.6 with all four, Active 66.6. Contraction then ran 4 to 3 (Intermission 113.3, Court 8 to 6 sides) and 3 to 2 (Intermission 121.2, 6 to 4 sides), with later eliminations quick because survivors kept their broken Panels. Results at 129.2 (Player3), back to Practice at 139.2, four-Player rematch Countdown at 142.2 on the 8-sided Court.
+- No script errors on server or clients; only the existing DataStore/ProfileStore and asset-type warnings. Both playtests ended.
+
+**Limits.** With `MinPlayers = 2` and the 3-second gather, the first Match can start before every Studio client has loaded; later rematches include everyone. Not checked: real strikes, Power Burst, Dash, human readability or feel, latency, Classic Defense, five or more clients.
+
+**Answer to the 2026-12-07 responsiveness question.** Developer, on which Power Burst phase feels delayed: both (Q to freeze and Strike to launch), and "we need to revisit the whole ball interaction to make sure the game feels responsive, readable, and feels nice to players." Recorded as the [scope decision](wreck-ball-prediction-brief.md#scope-decision-2026-12-11-whole-ball-interaction) for the next investigation and a roadmap sub-item under 0.5 step 5. No gameplay code changed.
+
+## 2026-12-09: Studio FFA test preset
+
+Developer requested multi-client FFA testing with a working flow. The existing `TestMatchService` already gathers practicing Players into the Wall Defense `ArenaService` mode and returns Match players to Practice after Results. Changed only the preset: minimum three Players (back to two on 2026-12-11), Breakthrough retained, layout preview disabled, strike-overlap diagnostic fixture disabled. Assumption: this is temporary Studio testing through existing admission, not production queue or Free Battle integration. Startup and expected flow are in the [README](../README.md#current-prototype); decisions are in the [architecture record](architecture.md#studio-ffa-test-preset-2026-12-09).
+
+Selene (zero errors/warnings), StyLua, Rojo scratch build and whitespace checks passed. Rokit shims failed to resolve their tool paths under the sandbox account; checks used the installed pinned executables directly. Selene required network access to fetch the Roblox API dump, then passed.
+
+Connected Studio identity verified: Wreck Ball, place `130614782331682`, universe `10782084230`. Studio readback still showed the previous preset. No Rojo listener was present; started this checkout's pinned Rojo 7.7.1 server on port 34872 and requested the developer connect the Studio plugin. **Live verification pending:** confirm updated source, start four clients, observe a four-Player Countdown/Active Match, eliminate down through three and two, verify Results and automatic four-Player rematch. Also check fewer than three Players stay in Practice and late arrivals enter the next Match. No new multiplayer playtest was run against stale Studio source; existing earlier playtest results do not establish this preset's live verification. No gameplay mechanics, dependencies, publishing or roadmap marker changed.
+
 ## 2026-12-07 — Laro Land ability icon uploads and rendering
 
 With explicit developer approval, official Studio MCP uploaded `wb_icon_ability_dash` (Image `122382183638822`) and `wb_icon_ability_power_strike` (Image `85898092760801`). Operation and asset reads verified creator group `967944501`, exact names, Image type and Approved moderation (Power Strike was initially Reviewing). Local PNG bytes were preserved. See the [asset registry](presentation/asset-registry.md).

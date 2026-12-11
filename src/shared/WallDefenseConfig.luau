@@ -386,7 +386,7 @@ local Module: WallDefenseConfig = {
 		},
 	},
 	LayoutPreview = {
-		Enabled = true,
+		Enabled = false,
 	},
 	Practice = {
 		Enabled = true,
@@ -396,7 +396,7 @@ local Module: WallDefenseConfig = {
 		Mode = "Breakthrough",
 		MinPlayers = 2,
 		GatherSeconds = 3,
-		StrikeOverlapPractice = true,
+		StrikeOverlapPractice = false,
 	},
 	-- SpeedUpSeconds are the Speed Tiers' schedule. The mode's OnSpeedUp takes
 	-- over from ArenaService's walk-speed reaction, since movement must be the

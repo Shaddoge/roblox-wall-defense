@@ -46,7 +46,16 @@ Studio playtests use in-memory profiles and Leaderboards that are never saved, s
 
 ## Current prototype
 
-There is nothing Wall Defense-specific to launch yet. Playing now runs the inherited template: spawn in the Lobby, step on the Free Battle platform, or queue with a second client for the placeholder Solo and Duos Arena modes. Prototype 0.1, Solo Rally, will add a Studio-only practice entry; its plan is in [docs/architecture.md](docs/architecture.md).
+Studio defaults to a Breakthrough FFA test (last player standing) with automatic rematches:
+
+1. Connect Rojo in the Wreck Ball place. In Studio's **Server & Clients** test mode, choose **2 to 8 clients** and start.
+2. Each client first enters its own Solo Practice court, a Studio-only waiting and debugging court, not a game mode. Once at least two players are practicing and no player has joined for three seconds, everyone available (up to eight) enters one Match.
+3. A three-second Countdown starts play. Defend your wall and break opponents' Panels; eliminations contract the arena until the last player wins. Eliminated players wait in the Lobby.
+4. Results last ten seconds, then connected Match players return to Practice and automatically gather for the next Match. Players who joined during play are included in the next gather.
+
+The preset lives in `src/shared/WallDefenseConfig.luau`: `Practice.Enabled = true` (the gather draws from Practice), `TestMatch.Enabled = true`, `TestMatch.Mode = "Breakthrough"`, `TestMatch.MinPlayers = 2`, and `TestMatch.GatherSeconds = 3`. Layout previews and the two-player strike-overlap fixture are disabled. A single client stays in Solo Practice. Choose `"ClassicDefense"` for wall lives instead of Breakthrough Panels. Stop and restart the playtest after changing config.
+
+This is a Studio-only test entry through the existing `ArenaService`, not the production queue or Free Battle integration. See [the architecture record](docs/architecture.md#studio-ffa-test-preset-2026-12-09).
 
 ## Checks
 
